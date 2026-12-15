@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,9 +30,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.efree.algertv.data.Api
 import com.efree.algertv.data.PlaylistItem
 import com.efree.algertv.data.Song
+import com.efree.algertv.player.PlayMode
 import com.efree.algertv.player.PlayerEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface Dest {
     data object Home : Dest
@@ -74,6 +80,42 @@ fun App() {
         stack = listOf(dest)
     }
 
+    // 随便听听：随机挑一个榜单、随机挑一首，开整张榜单当队列并切到随机模式
+    val scope = rememberCoroutineScope()
+    var casualBusy by remember { mutableStateOf(false) }
+
+    fun casualListen() {
+        if (casualBusy) return
+        casualBusy = true
+        scope.launch {
+            var played = false
+            val charts = runCatching {
+                withContext(Dispatchers.IO) { Api.toplist() }
+            }.getOrDefault(emptyList()).filter { it.id > 0 }.shuffled()
+            // 上游节点抽风时（503 / 521）换几个榜单再试，最多试 5 次
+            for (chart in charts.take(5)) {
+                val songs = runCatching {
+                    withContext(Dispatchers.IO) { Api.playlistFull(chart.id).second }
+                }.getOrNull().orEmpty().filter { it.id > 0 }
+                if (songs.isNotEmpty()) {
+                    val idx = songs.indices.random()
+                    PlayerEngine.setPlayMode(PlayMode.SHUFFLE)
+                    PlayerEngine.playSong(songs[idx], songs, idx)
+                    showMvPlayer = false
+                    showPlayer = true
+                    played = true
+                    break
+                }
+                kotlinx.coroutines.delay(400)
+            }
+            if (!played) {
+                android.widget.Toast
+                    .makeText(context, "音源暂时取不到歌，稍后再点一次", android.widget.Toast.LENGTH_SHORT)
+                    .show()
+            }
+        }.invokeOnCompletion { casualBusy = false }
+    }
+
     // 语音点播（小智 / adb）触发的播放，直接翻到播放页
     val voiceOpen by com.efree.algertv.voice.VoiceUi.openPlayer.collectAsState()
     LaunchedEffect(voiceOpen) {
@@ -99,7 +141,7 @@ fun App() {
                 .fillMaxHeight()
                 .width(132.dp)
                 .background(ColorSurface()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
@@ -107,8 +149,28 @@ fun App() {
                 color = Accent,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 26.dp, bottom = 18.dp),
+                modifier = Modifier.padding(top = 18.dp, bottom = 12.dp),
             )
+            // 随便听听：一键随机开播，不走页面切换
+            FocusTile(
+                onClick = { casualListen() },
+                modifier = Modifier.width(108.dp),
+                shape = RoundedCornerShape(12.dp),
+                background = SurfaceHi,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(if (casualBusy) "…" else "🎲", color = Accent, fontSize = 20.sp)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (casualBusy) "找歌中" else "随便听听",
+                        color = Accent,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
             Rail.entries.forEach { rail ->
                 val selected = when (rail) {
                     Rail.Home -> current is Dest.Home || current is Dest.Playlist
