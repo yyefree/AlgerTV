@@ -152,7 +152,7 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
 @Composable
 private fun AudioSurface(state: PlayState, sessionId: Int) {
     val song = state.song ?: return
-    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 40.dp, bottom = 108.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 36.dp, bottom = 120.dp)) {
         Row(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.width(340.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(300.dp).clip(RoundedCornerShape(18.dp)).background(SurfaceHi)) {
@@ -171,25 +171,25 @@ private fun AudioSurface(state: PlayState, sessionId: Int) {
                 Text(
                     text = song.name,
                     color = TextMain,
-                    fontSize = 22.sp,
+                    fontSize = 25.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     textAlign = TextAlign.Center,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(text = song.artist, color = TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = song.artist, color = TextDim, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             Spacer(Modifier.width(40.dp))
 
             // 歌词：右侧一整栏，水平居中，字号加大
             Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("歌词", color = TextDim, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Text("歌词", color = TextDim, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
                 if (state.lyrics.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text("暂无歌词", color = TextDim, fontSize = 18.sp)
+                        Text("暂无歌词", color = TextDim, fontSize = 20.sp)
                     }
                 } else {
                     val listState = rememberLazyListState()
@@ -226,7 +226,7 @@ private fun AudioSurface(state: PlayState, sessionId: Int) {
             (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
         } else 0f
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(text = fmtDuration(state.positionMs), color = TextDim, fontSize = 13.sp)
+            Text(text = fmtDuration(state.positionMs), color = TextDim, fontSize = 15.sp)
             Spacer(Modifier.width(16.dp))
             Box(Modifier.weight(1f).height(8.dp).clip(CircleShape).background(SurfaceHi)) {
                 Box(Modifier.fillMaxWidth(fraction).height(8.dp).background(Accent))
@@ -235,7 +235,7 @@ private fun AudioSurface(state: PlayState, sessionId: Int) {
             Text(
                 text = fmtDuration(state.durationMs),
                 color = TextDim,
-                fontSize = 13.sp,
+                fontSize = 15.sp,
             )
         }
 
@@ -244,7 +244,7 @@ private fun AudioSurface(state: PlayState, sessionId: Int) {
         SpectrumBars(
             sessionId = sessionId,
             playing = state.playing,
-            modifier = Modifier.fillMaxWidth().height(88.dp),
+            modifier = Modifier.fillMaxWidth().height(92.dp),
         )
     }
 }
@@ -267,7 +267,7 @@ private fun VideoSurface(state: PlayState) {
                 Text(
                     text = "${mv.name} · ${mv.artist}",
                     color = TextMain,
-                    fontSize = 15.sp,
+                    fontSize = 17.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(SurfaceHi)

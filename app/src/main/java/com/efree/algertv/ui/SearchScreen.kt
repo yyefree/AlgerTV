@@ -105,21 +105,22 @@ fun SearchScreen(
 
     Column(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("搜索", color = TextMain, fontSize = 30.sp)
+            Text("搜索", color = TextMain, fontSize = 32.sp)
             Spacer(Modifier.width(24.dp))
             FocusTile(
                 onClick = { keyboardVisible = true },
                 modifier = Modifier
-                    .width(440.dp)
+                    .width(500.dp)
                     .focusRequester(firstFocus)
                     .focusProperties { down = keyboardFocus },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
             ) {
-                Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
                     Text(
                         text = query.ifBlank { "点这里输入关键词…" },
                         color = if (query.isBlank()) TextDim else TextMain,
-                        fontSize = 17.sp,
+                        fontSize = 19.sp,
+                        maxLines = 1,
                     )
                 }
             }
@@ -145,6 +146,8 @@ fun SearchScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+        // 键盘展开时先把分类与结果藏起来，避免键盘把下面的列表挤成一条缝、互相压盖
+        if (!keyboardVisible) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SearchTab.entries.forEach { t ->
                 ActionButton(
@@ -235,6 +238,7 @@ fun SearchScreen(
                     }
                 }
             }
+        }
         }
     }
 }

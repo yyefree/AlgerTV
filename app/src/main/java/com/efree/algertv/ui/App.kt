@@ -90,15 +90,15 @@ fun App() {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(112.dp)
+                .width(132.dp)
                 .background(ColorSurface()),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 "ALGER",
                 color = Accent,
-                fontSize = 13.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 26.dp, bottom = 18.dp),
             )
@@ -123,16 +123,17 @@ fun App() {
                             },
                         )
                     },
-                    modifier = Modifier.width(88.dp),
+                    modifier = Modifier.width(108.dp),
                     shape = RoundedCornerShape(12.dp),
                     background = if (selected) AccentDim else androidx.compose.ui.graphics.Color.Transparent,
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(rail.glyph, color = if (selected) TextMain else TextDim, fontSize = 20.sp)
-                        Text(rail.label, color = if (selected) TextMain else TextDim, fontSize = 12.sp)
+                        Text(rail.glyph, color = if (selected) TextMain else TextDim, fontSize = 25.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Text(rail.label, color = if (selected) TextMain else TextDim, fontSize = 15.sp)
                     }
                 }
             }
@@ -174,30 +175,30 @@ fun App() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(64.dp)
+                        .height(76.dp)
                         .background(SurfaceBg)
-                        .padding(horizontal = 20.dp),
+                        .padding(horizontal = 24.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = "♪ ${state.song?.name.orEmpty()}",
                         color = TextMain,
-                        fontSize = 14.sp,
+                        fontSize = 19.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(16.dp))
                     Text(
                         text = state.song?.artist.orEmpty(),
                         color = TextDim,
-                        fontSize = 12.sp,
+                        fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.width(18.dp))
+                    Spacer(Modifier.width(20.dp))
                     ActionButton(if (state.playing) "⏸" else "▶", { PlayerEngine.toggle() })
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(10.dp))
                     ActionButton("打开播放页", { showMvPlayer = false; showPlayer = true })
                 }
             }

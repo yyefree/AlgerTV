@@ -55,15 +55,15 @@ fun LocalScreen(onOpenPlayer: () -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 26.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("本地音乐", color = TextMain, fontSize = 30.sp)
+            Text("本地音乐", color = TextMain, fontSize = 32.sp)
             Spacer(Modifier.width(18.dp))
-            Text("共 ${tracks.size} 首", color = TextDim, fontSize = 13.sp)
+            Text("共 ${tracks.size} 首", color = TextDim, fontSize = 16.sp)
             Spacer(Modifier.width(20.dp))
             ActionButton("重新扫描", { hint = null; reload() }, modifier = Modifier.focusRequester(firstFocus), primary = true)
         }
         hint?.let {
             Spacer(Modifier.height(6.dp))
-            Text(it, color = TextDim, fontSize = 12.sp)
+            Text(it, color = TextDim, fontSize = 15.sp)
         }
         Spacer(Modifier.height(14.dp))
         if (loading) {

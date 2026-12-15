@@ -60,7 +60,7 @@ fun FocusTile(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "tileScale")
+    val scale by animateFloatAsState(if (focused) 1.03f else 1f, label = "tileScale")
     Box(
         modifier = modifier
             .scale(scale)
@@ -79,10 +79,10 @@ fun FocusTile(
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, subtitle: String? = null) {
     Row(verticalAlignment = Alignment.Bottom, modifier = modifier.padding(start = 4.dp, bottom = 12.dp)) {
-        Text(text = text, color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(text = text, color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         if (subtitle != null) {
             Spacer(Modifier.width(10.dp))
-            Text(text = subtitle, color = TextDim, fontSize = 14.sp)
+            Text(text = subtitle, color = TextDim, fontSize = 17.sp)
         }
     }
 }
@@ -94,7 +94,7 @@ fun CoverCard(
     cover: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Int = 172,
+    width: Int = 196,
 ) {
     Column(modifier = modifier.width(width.dp)) {
         FocusTile(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
@@ -117,11 +117,11 @@ fun CoverCard(
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             text = title,
             color = TextMain,
-            fontSize = 14.sp,
+            fontSize = 18.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp),
@@ -130,7 +130,7 @@ fun CoverCard(
             Text(
                 text = subtitle,
                 color = TextDim,
-                fontSize = 12.sp,
+                fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 2.dp),
@@ -154,20 +154,20 @@ fun SongRow(
         shape = RoundedCornerShape(10.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = if (index > 0) index.toString().padStart(2, '0') else "♪",
                 color = if (index in 1..3) Accent else TextDim,
-                fontSize = 14.sp,
-                modifier = Modifier.width(42.dp),
+                fontSize = 16.sp,
+                modifier = Modifier.width(48.dp),
             )
             Column(Modifier.weight(1f)) {
-                Text(text = title, color = TextMain, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(text = artist, color = TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = title, color = TextMain, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = artist, color = TextDim, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(text = trailing, color = TextDim, fontSize = 13.sp)
+            Text(text = trailing, color = TextDim, fontSize = 16.sp)
         }
     }
 }
@@ -179,7 +179,7 @@ fun ActionButton(
     modifier: Modifier = Modifier,
     primary: Boolean = false,
     expand: Boolean = false,
-    fontSize: androidx.compose.ui.unit.TextUnit = 15.sp,
+    fontSize: androidx.compose.ui.unit.TextUnit = 17.sp,
 ) {
     FocusTile(
         onClick = onClick,
@@ -188,9 +188,9 @@ fun ActionButton(
         background = if (primary) AccentDim else SurfaceBg,
     ) {
         val boxModifier = if (expand) {
-            Modifier.fillMaxWidth().height(54.dp)
+            Modifier.fillMaxWidth().height(56.dp)
         } else {
-            Modifier.padding(horizontal = 22.dp, vertical = 12.dp)
+            Modifier.padding(horizontal = 26.dp, vertical = 14.dp)
         }
         Box(modifier = boxModifier, contentAlignment = Alignment.Center) {
             Text(text = text, color = TextMain, fontSize = fontSize, fontWeight = FontWeight.Medium)
@@ -202,9 +202,9 @@ fun ActionButton(
 fun LoadingBox(text: String = "加载中…") {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = Accent, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+            CircularProgressIndicator(color = Accent, strokeWidth = 3.dp, modifier = Modifier.size(38.dp))
             Spacer(Modifier.height(14.dp))
-            Text(text = text, color = TextDim, fontSize = 14.sp)
+            Text(text = text, color = TextDim, fontSize = 18.sp)
         }
     }
 }
@@ -213,7 +213,7 @@ fun LoadingBox(text: String = "加载中…") {
 fun MessageBox(message: String, actionText: String? = null, onAction: (() -> Unit)? = null) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(40.dp)) {
-            Text(text = message, color = TextDim, fontSize = 15.sp)
+            Text(text = message, color = TextDim, fontSize = 19.sp)
             if (actionText != null && onAction != null) {
                 Spacer(Modifier.height(18.dp))
                 ActionButton(actionText, onAction, primary = true)
@@ -316,7 +316,7 @@ fun VirtualKeyboard(
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("输入关键词（拼音/英文/数字；插 U 盘或蓝牙键盘可直接打字）", color = TextDim, fontSize = 12.sp)
+        Text("输入关键词（拼音/英文/数字；插 U 盘或蓝牙键盘可直接打字）", color = TextDim, fontSize = 14.sp, maxLines = 1)
         kbRows.forEachIndexed { r, keys ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 keys.forEachIndexed { c, label ->
@@ -341,8 +341,8 @@ fun VirtualKeyboard(
 private fun KeyCap(text: String, selected: Boolean, wide: Boolean = false, primary: Boolean = false) {
     Box(
         modifier = Modifier
-            .width(if (wide) 110.dp else 52.dp)
-            .height(44.dp)
+            .width(if (wide) 118.dp else 56.dp)
+            .height(48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) AccentDim else if (primary) AccentDim else SurfaceHi)
             .border(
@@ -352,6 +352,6 @@ private fun KeyCap(text: String, selected: Boolean, wide: Boolean = false, prima
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, color = TextMain, fontSize = if (text.length > 1) 13.sp else 16.sp)
+        Text(text = text, color = TextMain, fontSize = if (text.length > 1) 15.sp else 19.sp)
     }
 }

@@ -89,7 +89,7 @@ fun PlaylistScreen(
                 Text(
                     text = meta.name,
                     color = TextMain,
-                    fontSize = 26.sp,
+                    fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -102,7 +102,7 @@ fun PlaylistScreen(
                         if (meta.desc.isNotBlank()) append(" · ${meta.desc.take(60)}")
                     },
                     color = TextDim,
-                    fontSize = 13.sp,
+                    fontSize = 16.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

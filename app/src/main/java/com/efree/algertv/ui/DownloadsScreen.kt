@@ -41,18 +41,18 @@ fun DownloadsScreen(onOpenPlayer: () -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 26.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("已下载", color = TextMain, fontSize = 30.sp)
+            Text("已下载", color = TextMain, fontSize = 32.sp)
             Spacer(Modifier.width(18.dp))
-            Text("共 ${records.size} 首", color = TextDim, fontSize = 13.sp)
+            Text("共 ${records.size} 首", color = TextDim, fontSize = 16.sp)
         }
         Spacer(Modifier.height(6.dp))
-        Text("保存目录：${LocalMusic.downloadedDir(context).absolutePath}", color = TextDim, fontSize = 12.sp)
+        Text("保存目录：${LocalMusic.downloadedDir(context).absolutePath}", color = TextDim, fontSize = 15.sp)
         Spacer(Modifier.height(14.dp))
         if (records.isEmpty()) {
             MessageBox("还没有下载过歌曲，到播放页点「⬇ 下载」")
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 40.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 40.dp, end = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 itemsIndexed(records) { i, record ->
@@ -73,7 +73,7 @@ fun DownloadsScreen(onOpenPlayer: () -> Unit) {
                                 },
                             )
                         }
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(20.dp))
                         ActionButton("删除", {
                             Downloads.remove(record)
                             records = Downloads.list()

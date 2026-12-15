@@ -68,13 +68,13 @@ fun HomeScreen(
         Text(
             "推荐",
             color = TextMain,
-            fontSize = 30.sp,
-            modifier = Modifier.padding(start = 40.dp, top = 32.dp, bottom = 6.dp),
+            fontSize = 32.sp,
+            modifier = Modifier.padding(start = 40.dp, top = 30.dp, bottom = 6.dp),
         )
         Text(
             text = "音源：" + Api.sourceLabel + if (Api.isBuiltin) "（免配置，已内置）" else "",
             color = TextDim,
-            fontSize = 12.sp,
+            fontSize = 16.sp,
             modifier = Modifier.padding(start = 42.dp, bottom = 10.dp),
         )
 
@@ -122,7 +122,7 @@ fun HomeScreen(
                         Text(
                             "想听每日推荐、搜歌单、看 MV？到「设置」把音源切成自建服务即可解锁",
                             color = TextDim,
-                            fontSize = 12.sp,
+                            fontSize = 16.sp,
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     }
