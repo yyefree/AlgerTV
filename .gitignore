@@ -1,5 +1,6 @@
 *.iml
 .gradle/
+.kotlin/
 /local.properties
 /.idea/
 .DS_Store
@@ -8,6 +9,8 @@
 /captures
 .externalNativeBuild
 .cxx
-build-log.txt
 *.hprof
 build-log*.txt
+*.apk
+*.aab
+*.log
