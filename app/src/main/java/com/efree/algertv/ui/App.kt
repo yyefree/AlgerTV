@@ -62,6 +62,8 @@ fun App() {
     var stack by remember { mutableStateOf(listOf<Dest>(Dest.Home)) }
     var showPlayer by remember { mutableStateOf(false) }
     var showMvPlayer by remember { mutableStateOf(false) }
+    // 首页再按一次返回键退出的时间戳
+    var lastBackAt by remember { mutableStateOf(0L) }
     val state by PlayerEngine.state.collectAsState()
 
     val current = stack.last()
@@ -126,11 +128,23 @@ fun App() {
         when {
             showPlayer && showMvPlayer -> {
                 showPlayer = false
-                showMvPlayer = false
-            }
+                showMvPlayer = false            }
 
             showPlayer -> showPlayer = false
             stack.size > 1 -> stack = stack.dropLast(1)
+            // 已经在首页：连按两次返回键退出，单按只提示一次
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackAt < 2000L) {
+                    android.util.Log.i("AlgerTvBack", "double back -> finish, activity=" + findActivity(context))
+                    findActivity(context)?.finish()
+                } else {
+                    lastBackAt = now
+                    android.widget.Toast
+                        .makeText(context, "再按一次返回键退出", android.widget.Toast.LENGTH_SHORT)
+                        .show()
+                }
+            }
         }
     }
 
@@ -278,6 +292,15 @@ fun App() {
             )
         }
     }
+}
+
+private fun findActivity(ctx: android.content.Context?): android.app.Activity? {
+    var c = ctx
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return c as? android.app.Activity
 }
 
 private fun ColorSurface() = androidx.compose.ui.graphics.Color(0xFF0E1524)

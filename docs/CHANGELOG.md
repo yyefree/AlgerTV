@@ -564,3 +564,13 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
 - **行高不一致把按钮撑歪**：字符型图标落到不同的后备字体时行高不同，`⇄` 比 `⌂` 高出一截，导致同一个 `padding(vertical = 12.dp)` 下按钮被撑成不同高度（实测 84px vs 77px）。抽了公共组件 `RailKeyContent`，图标固定 `Box(height = 30.dp)` 并显式 `lineHeight = 25.sp`、文字 `lineHeight = 16.sp`、都 `maxLines = 1`，六个键高度就此锁死（实测 80/79px，差值只是 3dp 焦点描边的抗锯齿）。
 - **焦点不再放大**：`FocusTile` 新增 `scaleOnFocus` 参数，侧栏六个键全部关闭 `1.03f` 缩放——一列等宽等高的键，聚焦时尺寸不变，只靠 3dp 绿色描边和底色变化表示焦点，尺寸在任何状态下都统一。
 - 版本 vc22 / 2.7.2。
+
+## 2.7.3 修返回键退不出 + 脱离兼容性弹窗（2026-12-15）
+
+皇上反馈「按遥控器返回键退不出」。查下来是两件事叠在一起，都修了。
+
+- **根因一：首页的返回被吃掉了**。`App.kt` 里 `BackHandler(enabled = true)` 的 `when` 只有三种分支（关 MV、关播放页、退一级页面），在首页时三个条件都不成立，于是返回键被无声吞掉。现在补了 `else`：**首页连按两次返回键退出**，单按弹一次「再按一次返回键退出」提示（2 秒内第二次生效）。
+- **根因二：系统弹了个点不掉的「Detected problems with API compatibility」对话框**。这个弹窗盖在应用上、遥控器又选不到「确定」按钮，所有按键（含返回）都被它截走，表现就是「怎么按都退不出」。查 AOSP `Activity.performStart()` 逻辑：当 `isAppDebuggable == true` 且进程内用过隐藏 API（`VMRuntime.hasUsedHiddenApi()`）时才会弹。本机 `ro.art.hiddenapi.warning=1`、`ro.build.type=userdebug`，Compose 在 Android 9 上会摸 `android.view.RenderNode` 一类深灰名单接口，于是 **debug 包每次启动必弹**。改成 **release 包（不可调试）** 后该分支不再成立，弹窗彻底消失。副作用是包也更小了：debug 14.3 MB → release 10.7 MB。
+- 顺手修了 Activity 查找：`context as? Activity` 在 Compose 里常常拿到的是 `ContextThemeWrapper`，转型失败导致 `finish()` 静默不生效；换成逐层剥 `ContextWrapper` 的 `findActivity()`，并打 `AlgerTvBack` 日志方便以后排查。
+- 真机验证：release 包启动 15 秒无弹窗、双击返回回到桌面（resumed 变为 `com.oversea.aslauncher`）、单击弹提示。
+- 版本 vc23 / 2.7.3。**从本版起发的是 `-release.apk`（不可调试），debug 包在 Android 9 老盒子上会带那个弹窗。**
