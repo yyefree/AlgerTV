@@ -148,11 +148,41 @@ adb shell am broadcast -a com.efree.algertv.action.VOICE_CMD --es cmd next   # p
 
 注意两点：一是 AlgerTV 必须在前台（或至少进程活着）才会接单，因为接收器是动态注册的；二是小智同样会收到同一句识别文本，若它的 fnOS 音乐服务在线，两边会各放一份——想彻底避免就二选一，平时只听 AlgerTV 时把小智的语音点歌关掉即可。
 
+### 真正能用的那条路：借小智的语音链路（2.4.0 起）
+
+实测这台盒子（Amlogic gxl / Android 9）：
+
+- 遥控器语音键 → `/dev/hidraw0` → audio HAL 解成 16k PCM → **小智盒子**（`com.efree.xiaozhibox`）→ `api.tenclass.net` 云端识别；
+- 夏杰语音（`com.peasun.aispeech`）在本机**只剩一个壳**：它的 `aimic.AIMicService` 与讯飞 `com.iflytek.xiri` 都未安装，语音交互服务也是空的，所以它根本没有识别文本可广播——2.3.0 那条注册桥在这台盒子上是空的。
+
+于是改成接管小智的「曲库」。小智识别出「播放 XX」后，会把关键词 GET 给它配置里的音乐服务（默认 `http://192.168.9.9:4533`，fnOS 上的 xz-music）。AlgerTV 在本机 `127.0.0.1:4533` 上冒充这个服务：
+
+| 小智请求 | AlgerTV 的回应 |
+|---|---|
+| `/search?n=5&q=歌名` | 用 `q` 让 AlgerTV 自己的引擎点播（音源、歌词、频谱全都在），HTTP 回一个占位曲目让小智走「已找到」分支 |
+| `/stream?id=` | 404，小智的 MediaPlayer 直接失败退出，不会出声也不会抢音频焦点 |
+| `/random` | 空数组 |
+
+配合改一条小智配置（不改它一行代码，root 直接改 prefs）：
+
+```bash
+adb shell "am force-stop com.efree.xiaozhibox"
+adb shell "cp /data/data/com.efree.xiaozhibox/shared_prefs/xz.xml /data/local/tmp/xz.xml.bak"   # 先备份
+# 在 xz.xml 的 </map> 前加一行：
+#   <string name="music_url">http://127.0.0.1:4533</string>
+adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
+```
+
+`BridgeService` 是常驻前台服务并注册了 `BOOT_COMPLETED`，所以**重启盒子后语音点歌依旧有效**（实测重启后 `dumpsys activity services` 里仍是 `isForeground=true`，说「放首海阔天空」直接播出 Beyond 原版）。
+
+想还原：把小智的 `music_url` 改回 `http://192.168.9.9:4533`（备份在 `/data/local/tmp/xz.xml.bak`）。
+
 ## 版本历史
 
 | 版本 | 内容 |
 |---|---|
-| 2.3.0 | 接入夏杰语音开放接口：注册成语音能力方，语音点歌 / 点 MV / 控播放 |
+| 2.4.0 | 接管小智语音链路：本地冒充 xz-music 服务，语音点歌直达 AlgerTV，开机自启 |
+| 2.3.0 | 接入夏杰语音开放接口（本机夏杰缺 ASR 服务，实际不生效） |
 | 2.2.0 | 语音 / 外部点播入口（广播 + Activity），智能选曲与取流重试 |
 | 2.1.0 | 去掉播放页歌词区顶部的小标题 |
 | 2.0.0 | 内置榜单扩到 16 个，搜索页新增榜单区 |

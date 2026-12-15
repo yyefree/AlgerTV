@@ -421,3 +421,42 @@ app/src/main/java/com/efree/algertv/
   - `播放孤勇者MV` → `kw=孤勇者`、`mv=true`，内置音源下正确提示需自建音源；
   - `下一首` → 走 `ACTION_CMD`，切歌生效，且未被点歌分支抢走。
 - 遗留：真机「对着遥控器说话」这一步还要皇上亲自试——夏杰是否给第三方注册应用真实推送，取决于它的授权弹窗/白名单，日志 `AlgerTVVoice: 夏杰 query:` 能直接看到有没有推过来；另外小智同收同一句文本，fnOS 服务在线时会两边各放一份。
+
+---
+
+## 2.4.0 接管小智的语音点歌（2026-12-15）
+
+皇上反馈「语音不起作用」。查下来的结论是 **2.3.0 那条夏杰桥在这台盒子上根本没有输入源**：
+
+- `dumpsys package com.peasun.aispeech` 有 `AIOpenReceiver`，但线路里一直在报
+  `Unable to start service Intent { cmp=com.peasun.aispeech/.aimic.AIMicService } U=0: not found`、
+  `act=com.iflytek.vocmd.START pkg=com.iflytek.xiri U=0: not found`；
+- `settings get secure voice_interaction_service` 为空，`resolve-activity -a android.speech.action.RECOGNIZE_SPEECH` 无结果；
+- `ps -A` 里没有夏杰进程。
+
+真正在干活的是小智盒子（`com.efree.xiaozhibox`）：`/dev/hidraw0` 被它和两个系统进程打开，日志里
+`XZ.MIC 电平 rms=1056 peak=5680` → `录音结束，共发 22 帧` → `XZ.WS 连接 wss://api.tenclass.net/xiaozhi/v1/`，
+识别完判定「点歌模式」，再去请求它的曲库，最后死在 `XZ.MUSIC: 点歌失败 java.net.ConnectException:
+Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
+
+既然输入侧动不了、也不该动小智，就改从它的**曲库出口**接管：
+
+- 新增 `voice/MusicBridge.kt`：在本机 `127.0.0.1:4533` 起一个极简 HTTP 服务，
+  - `/search?q=` → 关键词丢给 `VoiceCommands` 点播，同时回一条占位曲目（`[{"id":"algertv",...}]`），
+    让小智走「已找到」分支，**避免它弹出「曲库里没找到这首歌」的字幕**；
+  - `/stream` → 一律 404，小智的 MediaPlayer 在 prepare 阶段就失败退出，不发声、不抢音频焦点；
+  - `/random` → 空数组；
+  - 另外把「下一首 / 暂停 / 停止播放 / 换首歌」这类短句识别成 `ACTION_CMD`。
+- 新增 `TvApp`（自定义 Application，进程起来就挂桥）与 `voice/BridgeService.kt`（前台服务 + `BootReceiver`），
+  这样**盒子重启后桥自动恢复**，不必先打开 AlgerTV 界面。
+- root 改小智 prefs：`/data/data/com.efree.xiaozhibox/shared_prefs/xz.xml` 加
+  `<string name="music_url">http://127.0.0.1:4533</string>`（原文件备份在 `/data/local/tmp/xz.xml.bak`）。
+  第一次用 PowerShell 内联 sed 写时引号被吃掉，写出 `name= music_url` 的坏 XML，改成 pull→改→push 才正确。
+- 真机实测：
+  - `am startservice -n com.efree.xiaozhibox/.XzService -a com.efree.xiaozhibox.MUSIC --es q 孤勇者`
+    → 桥收到 `GET /search?n=5&q=孤勇者` → AlgerTV 开播（首选原版被限流时自动退到同名候选）；
+  - 同法点「晴天」「海阔天空」分别播到 舟子《晴天》、**Beyond《海阔天空》原版**；
+  - `adb reboot` 后 90 秒再连：`BridgeService isForeground=true`，日志 `开机/更新后拉起 BridgeService:
+    android.intent.action.BOOT_COMPLETED`，再点歌一次正常开播。
+- 遗留：AlgerTV 进程被 `force-stop` 后桥会消失（Android 语义，非系统应用无法自愈），此时小智点歌会回退成连接失败；
+  另外点歌时若小智界面在前台，AlgerTV 只出声不抢前台画面（需要的话可以改成自动拉起播放页）。
