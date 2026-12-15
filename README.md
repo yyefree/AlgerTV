@@ -3,9 +3,20 @@
 电视盒子用的第三方音乐客户端。界面向 AlgerMusicPlayer 的设计与接口规范看齐，但播放器内核、界面和遥控器交互全部按 Android TV 重写（Kotlin + Jetpack Compose + Media3 ExoPlayer），不套 WebView。
 
 - 包名：`com.efree.algertv`
-- 版本：1.0.0（versionCode 1）
+- 版本：1.1.0（versionCode 2）
 - 最低系统：Android 6.0（API 23），已在 Android 9 及以下盒子的适配路径上做兼容
 - 播放内核：Media3 ExoPlayer（音频 + MV 视频）
+
+## 音源（1.1.0 起内置）
+
+装好就能听，不用先搭服务：
+
+| 模式 | 说明 | 支持 |
+|---|---|---|
+| 内置音源（默认） | 内置公开网易云节点，开箱即用 | 搜歌、榜单、歌单全量曲目、取流、歌词、封面 |
+| 自建服务 | 自己跑 NeteaseCloudMusicApi，在设置里填地址 | 上面全部 + 每日推荐、搜歌单、MV、音源解析插件 |
+
+设置页可一键切换，内置音源拿不到播放地址时会自动回退去自建服务再试一次。
 
 ## 已实现功能
 

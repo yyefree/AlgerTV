@@ -42,15 +42,12 @@ fun HomeScreen(
     LaunchedEffect(Unit) {
         loading = true
         error = null
-        if (Settings.apiBase.isBlank()) {
-            error = "还没有配置音乐 API 服务地址，先去「设置」填一个"
-            loading = false
-            return@LaunchedEffect
-        }
         runCatching {
-            recommend = Api.personalized(12)
+            if (Api.supportsRecommend) {
+                recommend = Api.personalized(12)
+                hot = Api.topPlaylists(16)
+            }
             toplists = Api.toplist()
-            hot = Api.topPlaylists(16)
         }.onFailure { error = it.message ?: "网络请求失败" }
         loading = false
     }
@@ -69,7 +66,7 @@ fun HomeScreen(
             modifier = Modifier.padding(start = 40.dp, top = 32.dp, bottom = 6.dp),
         )
         Text(
-            text = if (Settings.apiBase.isBlank()) "未配置 API" else "音源：${Settings.apiBase}",
+            text = "音源：" + Api.sourceLabel + if (Api.isBuiltin) "（免配置，已内置）" else "",
             color = TextDim,
             fontSize = 12.sp,
             modifier = Modifier.padding(start = 42.dp, bottom = 10.dp),
@@ -83,6 +80,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 8.dp, bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (recommend.isNotEmpty()) {
                 item {
                     SectionTitle("每日推荐歌单", subtitle = "根据热度与口味挑的")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -98,8 +96,9 @@ fun HomeScreen(
                     }
                     Spacer(Modifier.height(24.dp))
                 }
+                }
                 item {
-                    SectionTitle("排行榜", subtitle = "飙升、热歌、新歌")
+                    SectionTitle("排行榜", subtitle = if (Api.isBuiltin) "内置榜单，点开即听" else "飙升、热歌、新歌")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         itemsIndexed(toplists) { _, item ->
                             CoverCard(
@@ -111,6 +110,16 @@ fun HomeScreen(
                         }
                     }
                     Spacer(Modifier.height(24.dp))
+                }
+                if (Api.isBuiltin) {
+                    item {
+                        Text(
+                            "想听每日推荐、搜歌单、看 MV？到「设置」把音源切成自建服务即可解锁",
+                            color = TextDim,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
                 if (hot.isNotEmpty()) {
                     item {
@@ -131,3 +140,4 @@ fun HomeScreen(
         }
     }
 }
+

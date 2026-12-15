@@ -54,8 +54,9 @@ fun PlaylistScreen(
     LaunchedEffect(playlist.id) {
         loading = true
         runCatching {
-            meta = runCatching { Api.playlistMeta(playlist.id) }.getOrDefault(playlist)
-            songs = Api.playlistSongs(playlist.id)
+            val (loadedMeta, loadedSongs) = Api.playlistFull(playlist.id)
+            meta = loadedMeta
+            songs = loadedSongs
         }.onFailure { error = it.message ?: "歌单加载失败" }
         loading = false
     }

@@ -37,6 +37,7 @@ fun SettingsScreen() {
     var editing by remember { mutableStateOf(apiBase.isBlank()) }
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null)}
+    var mode by remember { mutableStateOf(Settings.sourceMode) }
     val firstFocus = remember { FocusRequester() }
 
     androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
@@ -45,7 +46,40 @@ fun SettingsScreen() {
         Text("设置", color = TextMain, fontSize = 30.sp)
         Spacer(Modifier.height(18.dp))
 
-        Text("音乐 API 服务地址", color = TextDim, fontSize = 13.sp)
+        Text("音源", color = TextDim, fontSize = 13.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ActionButton("内置音源（免配置）", {
+                Settings.sourceMode = "builtin"
+                mode = "builtin"
+                result = "已切到内置音源，可直接搜歌、听榜单"
+            }, primary = mode == "builtin")
+            Spacer(Modifier.width(10.dp))
+            ActionButton("自建服务", {
+                Settings.sourceMode = "custom"
+                mode = "custom"
+                result = "已切到自建服务，请填好下面的地址并测试"
+            }, primary = mode == "custom")
+            Spacer(Modifier.width(16.dp))
+            Text(
+                text = if (mode == "builtin" || Settings.apiBase.isBlank()) {
+                    "当前生效：内置音源（网易云公开节点）"
+                } else {
+                    "当前生效：自建服务"
+                },
+                color = Accent,
+                fontSize = 12.sp,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "内置音源免配置即可搜索、听榜单与歌单；自建服务额外支持每日推荐、搜歌单、MV 与音源解析",
+            color = TextDim,
+            fontSize = 11.sp,
+        )
+
+        Spacer(Modifier.height(20.dp))
+        Text("音乐 API 服务地址（自建服务模式用）", color = TextDim, fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             FocusTile(
@@ -63,17 +97,19 @@ fun SettingsScreen() {
             }
             Spacer(Modifier.width(12.dp))
             ActionButton("测试连接", {
-                if (apiBase.isBlank()) {
-                    result = "先填地址"
-                } else {
-                    testing = true
-                    result = null
-                    scope.launch {
-                        Settings.apiBase = apiBase
-                        val ok = Api.ping()
-                        result = if (ok) "连接成功，接口可用" else "连不上：检查地址、端口和局域网是否互通"
-                        testing = false
+                testing = true
+                result = null
+                scope.launch {
+                    if (apiBase.isNotBlank()) Settings.apiBase = apiBase
+                    val ok = Api.ping()
+                    result = if (ok) {
+                        "连接成功，音源可用（${Api.sourceLabel}）"
+                    } else if (Api.isBuiltin) {
+                        "内置音源暂时连不上，检查盒子网络或稍后再试"
+                    } else {
+                        "连不上：检查地址、端口和局域网是否互通"
                     }
+                    testing = false
                 }
             }, primary = true)
         }

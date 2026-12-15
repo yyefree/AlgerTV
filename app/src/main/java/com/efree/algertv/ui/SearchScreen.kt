@@ -153,6 +153,44 @@ fun SearchScreen(
                 loading -> LoadingBox("搜索中…")
                 error != null -> MessageBox(error!!, "去设置", onOpenSettings)
                 else -> when (tab) {
+                    SearchTab.Playlists -> if (Api.isBuiltin) {
+                        MessageBox("内置音源只支持搜歌，歌单搜索需要自建服务", "去设置", onOpenSettings)
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 40.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            itemsIndexed(playlists) { _, item ->
+                                SongRow(
+                                    index = 0,
+                                    title = item.name,
+                                    artist = item.playCountText,
+                                    trailing = "打开歌单",
+                                    onClick = { onOpenPlaylist(item) },
+                                )
+                            }
+                        }
+                    }
+
+                    SearchTab.Mvs -> if (Api.isBuiltin) {
+                        MessageBox("内置音源不含 MV，想看 MV 请切到自建服务", "去设置", onOpenSettings)
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 40.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            itemsIndexed(mvs) { _, mv ->
+                                SongRow(
+                                    index = 0,
+                                    title = mv.name,
+                                    artist = mv.artist,
+                                    trailing = "播放 MV",
+                                    onClick = { onPlayMv(mv) },
+                                )
+                            }
+                        }
+                    }
+
                     SearchTab.Songs -> LazyColumn(
                         contentPadding = PaddingValues(bottom = 40.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -164,36 +202,6 @@ fun SearchScreen(
                                 artist = "${song.artist} · ${song.album}",
                                 trailing = fmtDuration(song.durationMs),
                                 onClick = { onPlaySongs(songs, i) },
-                            )
-                        }
-                    }
-
-                    SearchTab.Playlists -> LazyColumn(
-                        contentPadding = PaddingValues(bottom = 40.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        itemsIndexed(playlists) { i, item ->
-                            SongRow(
-                                index = 0,
-                                title = item.name,
-                                artist = item.playCountText,
-                                trailing = "打开歌单",
-                                onClick = { onOpenPlaylist(item) },
-                            )
-                        }
-                    }
-
-                    SearchTab.Mvs -> LazyColumn(
-                        contentPadding = PaddingValues(bottom = 40.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        itemsIndexed(mvs) { _, mv ->
-                            SongRow(
-                                index = 0,
-                                title = mv.name,
-                                artist = mv.artist,
-                                trailing = "播放 MV",
-                                onClick = { onPlayMv(mv) },
                             )
                         }
                     }

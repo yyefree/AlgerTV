@@ -14,10 +14,99 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
- * 对接 NeteaseCloudMusicApi（AlgerMusicPlayer 使用的同一套接口）。
- * 地址在「设置」里配置，例如 http://192.168.1.10:30488
+ * 音源门面：默认走内置音源（免配置），也可以在设置里切到自建 NeteaseCloudMusicApi。
  */
 object Api {
+    class ApiException(message: String) : Exception(message)
+
+    val isBuiltin: Boolean get() = Settings.useBuiltin
+    val supportsPlaylistSearch: Boolean get() = !isBuiltin
+    val supportsMv: Boolean get() = !isBuiltin
+    val supportsRecommend: Boolean get() = !isBuiltin
+
+    val sourceLabel: String get() = if (isBuiltin) "内置音源 · 网易云" else "自建服务 · ${Settings.apiBase}"
+
+    // ---------------- 首页 ----------------
+
+    suspend fun personalized(limit: Int = 12): List<PlaylistItem> =
+        if (isBuiltin) emptyList() else CustomApi.personalized(limit)
+
+    suspend fun toplist(): List<PlaylistItem> =
+        if (isBuiltin) BuiltinSource.toplists else CustomApi.toplist()
+
+    suspend fun topPlaylists(limit: Int = 24): List<PlaylistItem> =
+        if (isBuiltin) emptyList() else CustomApi.topPlaylists(limit)
+
+    // ---------------- 歌单 ----------------
+
+    /** 元信息 + 全部曲目。内置音源一次请求拿全，自建服务分两次。 */
+    suspend fun playlistFull(id: Long): Pair<PlaylistItem, List<Song>> =
+        if (isBuiltin) {
+            BuiltinSource.playlist(id)
+        } else {
+            val meta = runCatching { CustomApi.playlistMeta(id) }.getOrDefault(PlaylistItem(id, "歌单", null))
+            val songs = CustomApi.playlistSongs(id)
+            meta to songs
+        }
+
+    // ---------------- 搜索 ----------------
+
+    suspend fun searchSongs(keywords: String, limit: Int = 40): List<Song> =
+        if (isBuiltin) BuiltinSource.searchSongs(keywords, limit) else CustomApi.searchSongs(keywords, limit)
+
+    suspend fun searchPlaylists(keywords: String, limit: Int = 24): List<PlaylistItem> =
+        if (isBuiltin) emptyList() else CustomApi.searchPlaylists(keywords, limit)
+
+    suspend fun searchMvs(keywords: String, limit: Int = 24): List<MvItem> =
+        if (isBuiltin) emptyList() else CustomApi.searchMvs(keywords, limit)
+
+    suspend fun hotSearch(): List<String> =
+        if (isBuiltin) BuiltinSource.hotWords else CustomApi.hotSearch()
+
+    // ---------------- 播放与歌词 ----------------
+
+    suspend fun songUrl(id: Long, level: String = "exhigh"): String? {
+        val primary = if (isBuiltin) {
+            runCatching { BuiltinSource.songUrl(id) }.getOrNull()
+        } else {
+            runCatching { CustomApi.songUrl(id, level) }.getOrNull()
+        }
+        if (!primary.isNullOrBlank()) return primary
+        // 内置音源拿不到时，如果配了自建服务就再试一次
+        if (isBuiltin && Settings.apiBase.isNotBlank()) {
+            return runCatching { CustomApi.songUrl(id, level) }.getOrNull()
+        }
+        return null
+    }
+
+    suspend fun lyric(id: Long): Pair<String, String> {
+        val primary = if (isBuiltin) {
+            runCatching { BuiltinSource.lyric(id) }.getOrDefault("" to "")
+        } else {
+            runCatching { CustomApi.lyric(id) }.getOrDefault("" to "")
+        }
+        if (primary.first.isNotBlank()) return primary
+        if (isBuiltin && Settings.apiBase.isNotBlank()) {
+            return runCatching { CustomApi.lyric(id) }.getOrDefault("" to "")
+        }
+        return primary
+    }
+
+    suspend fun mvUrl(id: Long): String? =
+        if (isBuiltin) null else runCatching { CustomApi.mvUrl(id) }.getOrNull()
+
+    suspend fun ping(): Boolean =
+        if (isBuiltin) runCatching { BuiltinSource.songUrl(347230) }.isSuccess else CustomApi.ping()
+
+    fun formatCount(count: Long): String = when {
+        count >= 100_000_000 -> String.format("%.1f亿", count / 100_000_000.0)
+        count >= 10_000 -> String.format("%.1f万", count / 10_000.0)
+        else -> count.toString()
+    }
+}
+
+/** 自建 NeteaseCloudMusicApi（AlgerMusicPlayer 用的同一套接口） */
+private object CustomApi {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private val client = OkHttpClient.Builder()
@@ -26,23 +115,21 @@ object Api {
         .retryOnConnectionFailure(true)
         .build()
 
-    class ApiException(message: String) : Exception(message)
-
     private suspend fun raw(path: String, params: Map<String, String> = emptyMap()): JsonObject =
         withContext(Dispatchers.IO) {
             val base = Settings.apiBase
-            if (base.isBlank()) throw ApiException("还没有配置 API 服务地址，请先进入「设置」填写")
+            if (base.isBlank()) throw Api.ApiException("还没有配置 API 服务地址，请先进入「设置」填写")
             val query = params.entries.joinToString("&") {
                 "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}"
             }
             val url = base + path + if (query.isEmpty()) "" else "?$query"
-            val request = Request.Builder().url(url).header("User-Agent", "AlgerTV/1.0").build()
+            val request = Request.Builder().url(url).header("User-Agent", "AlgerTV/1.1").build()
             client.newCall(request).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) throw ApiException("接口返回 ${resp.code}")
-                if (body.isBlank()) throw ApiException("接口返回为空")
+                if (!resp.isSuccessful) throw Api.ApiException("接口返回 ${resp.code}")
+                if (body.isBlank()) throw Api.ApiException("接口返回为空")
                 json.parseToJsonElement(body) as? JsonObject
-                    ?: throw ApiException("接口返回格式异常")
+                    ?: throw Api.ApiException("接口返回格式异常")
             }
         }
 
@@ -73,8 +160,6 @@ object Api {
         )
     }
 
-    // ---------------- 接口 ----------------
-
     suspend fun ping(): Boolean = try {
         raw("/search", mapOf("keywords" to "test", "limit" to "1"))
         true
@@ -90,7 +175,7 @@ object Api {
                 id = o.long("id"),
                 name = o.str("name"),
                 cover = o.str("picUrl").takeIf { it.isNotBlank() },
-                playCountText = o.long("playCount").let { if (it > 0) formatCount(it) else "" },
+                playCountText = o.long("playCount").let { if (it > 0) Api.formatCount(it) else "" },
             )
         }
     }
@@ -117,7 +202,7 @@ object Api {
                 name = o.str("name"),
                 cover = o.str("coverImgUrl").takeIf { it.isNotBlank() },
                 desc = o.str("description"),
-                playCountText = o.long("playCount").let { if (it > 0) formatCount(it) else "" },
+                playCountText = o.long("playCount").let { if (it > 0) Api.formatCount(it) else "" },
             )
         }
     }
@@ -155,7 +240,7 @@ object Api {
                 name = o.str("name"),
                 cover = o.str("coverImgUrl").takeIf { it.isNotBlank() },
                 desc = o.str("creator"),
-                playCountText = o.long("playCount").let { if (it > 0) formatCount(it) else "" },
+                playCountText = o.long("playCount").let { if (it > 0) Api.formatCount(it) else "" },
             )
         }
     }
@@ -180,7 +265,6 @@ object Api {
         return data.str("url").takeIf { it.isNotBlank() }
     }
 
-    /** 返回 (原文歌词, 翻译歌词)，均为 LRC 文本 */
     suspend fun lyric(id: Long): Pair<String, String> {
         val root = raw("/lyric", mapOf("id" to id.toString()))
         val lrc = (root["lrc"] as? JsonObject)?.str("lyric").orEmpty()
@@ -194,11 +278,12 @@ object Api {
         return data.str("url").takeIf { it.isNotBlank() }
     }
 
-    /** 热门搜索词，遥控器上不用打字也能点着搜 */
     suspend fun hotSearch(): List<String> {
         runCatching {
             val root = raw("/search/hot/detail")
-            val list = arrOrEmpty(root["data"]).mapNotNull { (it as? JsonObject)?.str("searchWord")?.takeIf { w -> w.isNotBlank() } }
+            val list = arrOrEmpty(root["data"]).mapNotNull {
+                (it as? JsonObject)?.str("searchWord")?.takeIf { w -> w.isNotBlank() }
+            }
             if (list.isNotEmpty()) return list.take(10)
         }
         runCatching {
@@ -209,11 +294,5 @@ object Api {
             }.take(10)
         }
         return emptyList()
-    }
-
-    fun formatCount(count: Long): String = when {
-        count >= 100_000_000 -> String.format("%.1f亿", count / 100_000_000.0)
-        count >= 10_000 -> String.format("%.1f万", count / 10_000.0)
-        else -> count.toString()
     }
 }

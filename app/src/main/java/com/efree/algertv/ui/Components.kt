@@ -95,7 +95,13 @@ fun CoverCard(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Text("♪", color = Accent, fontSize = 44.sp, modifier = Modifier.align(Alignment.Center))
+                    Text(
+                        text = title.take(2),
+                        color = Accent,
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
                 }
             }
         }
