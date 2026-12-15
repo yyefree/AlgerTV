@@ -139,6 +139,63 @@ fun CoverCard(
     }
 }
 
+/**
+ * 榜单网格：固定列数、行内等宽，全部榜单一次铺开（不用横向翻）。
+ * [compact] 给搜索页侧栏用：字号小一点、不显示副标题。
+ */
+@Composable
+fun ChartGrid(
+    charts: List<com.efree.algertv.data.PlaylistItem>,
+    onClick: (com.efree.algertv.data.PlaylistItem) -> Unit,
+    modifier: Modifier = Modifier,
+    columns: Int = 4,
+    compact: Boolean = false,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)) {
+        charts.chunked(columns).forEach { rowItems ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                rowItems.forEach { c ->
+                    FocusTile(
+                        onClick = { onClick(c) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(if (compact) 10.dp else 12.dp),
+                        background = SurfaceHi,
+                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 7.dp else 11.dp),
+                        ) {
+                            Text(
+                                text = c.name,
+                                color = TextMain,
+                                fontSize = if (compact) 15.sp else 19.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!compact && c.desc.isNotBlank()) {
+                                Text(
+                                    text = c.desc,
+                                    color = TextDim,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                // 最后一行不满时补空位，保持等宽
+                repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
 @Composable
 fun SongRow(
     index: Int,

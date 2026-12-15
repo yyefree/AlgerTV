@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -138,14 +140,28 @@ fun SearchScreen(
 
         if (keyboardVisible) {
             Spacer(Modifier.height(14.dp))
-            VirtualKeyboard(
-                value = query,
-                onChange = { query = it },
-                onConfirm = { submit() },
-                onClose = { keyboardVisible = false },
-                modifier = Modifier.focusProperties { up = firstFocus },
-                focusRequester = keyboardFocus,
-            )
+            // 键盘在左、榜单在右：展开键盘时也能点着 16 个榜，不用先收起键盘
+            Row(Modifier.fillMaxSize()) {
+                VirtualKeyboard(
+                    value = query,
+                    onChange = { query = it },
+                    onConfirm = { submit() },
+                    onClose = { keyboardVisible = false },
+                    modifier = Modifier.focusProperties { up = firstFocus },
+                    focusRequester = keyboardFocus,
+                )
+                Spacer(Modifier.width(22.dp))
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = "榜单（共 ${charts.size} 个）",
+                        color = TextMain,
+                        fontSize = 20.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                    ChartGrid(charts, onOpenPlaylist, columns = 2, compact = true)
+                }
+            }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -168,28 +184,9 @@ fun SearchScreen(
         if (charts.isNotEmpty() && songs.isEmpty() && playlists.isEmpty() && mvs.isEmpty() && !loading) {
             Spacer(Modifier.height(20.dp))
             SectionTitle("榜单", subtitle = "点开即听，共 ${charts.size} 个")
-            // 两行铺开，遥控器上下左右都能走到，不用横向翻
-            charts.chunked(8).forEach { row ->
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    row.forEach { c ->
-                        ActionButton(
-                            text = c.name,
-                            onClick = { onOpenPlaylist(c) },
-                            modifier = Modifier.weight(1f),
-                            expand = true,
-                            fontSize = 16.sp,
-                        )
-                    }
-                    // 最后一行不满 8 个时补空位，保持按钮等宽
-                    repeat(8 - row.size) {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-            }
+            // 4 列铺开，16 个榜全部显示，不用横向翻
+            ChartGrid(charts, onOpenPlaylist, columns = 4)
+            Spacer(Modifier.height(10.dp))
         }
 
         if (hotWords.isNotEmpty() && songs.isEmpty() && playlists.isEmpty() && mvs.isEmpty() && !loading) {

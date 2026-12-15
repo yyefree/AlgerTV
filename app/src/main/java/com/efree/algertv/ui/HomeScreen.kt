@@ -104,18 +104,10 @@ fun HomeScreen(
                 }
                 }
                 item {
-                    SectionTitle("排行榜", subtitle = if (Api.isBuiltin) "内置 ${toplists.size} 个榜单，点开即听" else "飙升、热歌、新歌")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        itemsIndexed(toplists) { _, item ->
-                            CoverCard(
-                                title = item.name,
-                                subtitle = item.desc.ifBlank { null },
-                                cover = item.cover,
-                                onClick = { onOpenPlaylist(item) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(24.dp))
+                    SectionTitle("排行榜", subtitle = if (Api.isBuiltin) "内置 ${toplists.size} 个榜单，全部铺在一屏" else "飙升、热歌、新歌")
+                    // 4 列铺开：16 个榜一屏看全，遥控器四向都能走到，不用横向翻
+                    ChartGrid(toplists, onOpenPlaylist, columns = 4)
+                    Spacer(Modifier.height(18.dp))
                 }
                 if (Api.isBuiltin) {
                     item {
