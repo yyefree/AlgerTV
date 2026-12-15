@@ -401,3 +401,23 @@ app/src/main/java/com/efree/algertv/
   - `am broadcast -a ….VOICE_CMD --es cmd next` → 切歌成功；
   - `--es kw '周杰伦 晴天'` 原版取流被限流，自动退到同名候选（舟子《晴天》），流程未中断；
   - 注：原唱在 GD Studio 上经常取不到流（版权），MV 全链路仍要自建 NeteaseCloudMusicApi，见 README「音源说明」。
+
+---
+
+## 2.3.0 接入盒子自带的夏杰语音（2026-12-15）
+
+上一条方案（改小智源码重新打系统特权应用）风险太高：小智是 SYSTEM/PRIVILEGED，重装缺平台签名很可能直接装不上。所以走第二条：**完全不碰小智**，让 AlgerTV 自己按夏杰语音公布的开放接口注册成「语音能力方」。
+
+- 新增 `voice/PeasunBridge.kt`：
+  - `register()` 向 `com.peasun.aispeech.aiopen.AIOpenReceiver` 发注册广播，带 `category=1`、`package_name`、`api_package`、`voice_switch=1`、`thirdAuthorize=1`（字段照小智 `PeasunBridge.java` 的实测值抄的）；
+  - 监听 `com.peasun.aispeech.action.query`，依次取 `speech_text` / `text` / `keywords`；
+  - 意图识别分两段：先匹配控制词（下一首/切歌/上一首/暂停/继续/停止播放…），再匹配点歌词（播放/放首/来一首/点歌/想听…），**都不命中就完全不管**，不抢系统的普通对话；
+  - 命中就回 `com.peasun.aispeech.action.query.recieve` 回执（`result=success`），再转 `VoiceCommands.handle`。
+- `MainActivity`：`onStart` 里同时注册两路接收器（自己的 `VOICE_PLAY/CMD` + 夏杰 `query`），并调一次 `PeasunBridge.register(this)`；`onStop` 注销。
+- `VoiceCommands.clean()` 补齐 MV 修饰词剥离：`播放孤勇者MV` 原来会把整串当搜索词（`kw=孤勇者MV`），现在正则 `(?i)mv` + 「视频/画面」先摘掉，得到 `孤勇者`。
+- 真机（盒子 192.168.9.130，Android 9）实测，用 `am broadcast -a com.peasun.aispeech.action.query --es speech_text '…'` 模拟夏杰推送：
+  - `播放孤勇者` → 识别为点播，开播并自动进播放页；
+  - `播放周杰伦的稻香` → `kw=周杰伦 稻香`，补搜纯歌名合并后选曲成功，开播；
+  - `播放孤勇者MV` → `kw=孤勇者`、`mv=true`，内置音源下正确提示需自建音源；
+  - `下一首` → 走 `ACTION_CMD`，切歌生效，且未被点歌分支抢走。
+- 遗留：真机「对着遥控器说话」这一步还要皇上亲自试——夏杰是否给第三方注册应用真实推送，取决于它的授权弹窗/白名单，日志 `AlgerTVVoice: 夏杰 query:` 能直接看到有没有推过来；另外小智同收同一句文本，fnOS 服务在线时会两边各放一份。

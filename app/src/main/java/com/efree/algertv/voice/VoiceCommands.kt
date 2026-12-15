@@ -53,6 +53,10 @@ object VoiceCommands {
     fun clean(text: String?): String {
         var t = text?.trim().orEmpty()
         if (t.isEmpty()) return ""
+        // 先把 MV / 视频 这类修饰词摘掉，再去掉客套话，否则搜索词会带上它们
+        t = t.replace(Regex("(?i)mv"), " ")
+            .replace("视频", " ")
+            .replace("画面", " ")
         noise.sortedByDescending { it.length }.forEach { t = t.replace(it, " ") }
         return t.replace(Regex("\\s+"), " ").trim()
     }
