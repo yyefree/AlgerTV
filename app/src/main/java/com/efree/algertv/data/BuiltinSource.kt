@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -14,23 +15,50 @@ import kotlinx.serialization.json.contentOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 
 /**
  * 内置音源：公开的网易云节点（免配置，装机即用）。
- * 支持：歌曲搜索、歌单全量曲目、取流、歌词、封面。
- * 不支持：推荐歌单、歌单搜索、MV（这些要走自建 NeteaseCloudMusicApi）。
+ *
+ * 主接口 https://music-api.gdstudio.xyz 是社区演示实例，2026-12 起会间歇返回 503/502/504
+ * （实测约 3 成请求失败：网关后面多台后端里有一台挂了，重试基本都能命中好的一台）。
+ * 所以这里做了两件事：
+ *  1. 每个请求自动重试 [MAX_TRY] 次，退避 250/500/1000ms + 随机抖动，5xx、429、超时、断连都重试；
+ *  2. 主接口整片失败时，切到备用实例（Meting 协议）兜底。备用实例的曲目直接带可播放地址
+ *     和封面地址（带 auth 串），解析时顺手记进 [urlCache] / [lrcCache]，后续取流、取歌词
+ *     先查缓存，省一次网络往返。
  */
 object BuiltinSource {
     const val BASE = "https://music-api.gdstudio.xyz/api.php"
+    private const val METING = "https://api.i-meto.com/meting/api"
+    private const val UA = "AlgerTV/2.8"
+    private const val MAX_TRY = 4
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val client = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(35, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
+
+    /** 备用实例给的直链（带 auth 串），避免取流再走一次主接口 */
+    private val urlCache = ConcurrentHashMap<Long, String>()
+    private val lrcCache = ConcurrentHashMap<Long, String>()
+
+    private fun putUrl(id: Long, url: String) {
+        if (id <= 0 || url.isBlank()) return
+        if (urlCache.size > 600) urlCache.clear()
+        urlCache[id] = url
+    }
+
+    private fun putLrc(id: Long, url: String) {
+        if (id <= 0 || url.isBlank()) return
+        if (lrcCache.size > 600) lrcCache.clear()
+        lrcCache[id] = url
+    }
 
     /** 网易云官方榜单 id 是长期稳定的，直接内置 */
     val toplists: List<PlaylistItem> = listOf(
@@ -57,35 +85,56 @@ object BuiltinSource {
         "周杰伦", "林俊杰", "华语流行", "粤语经典", "轻音乐", "纯音乐", "摇滚", "民谣", "钢琴", "老歌",
     )
 
-    private suspend fun get(params: Map<String, String>): JsonElement = withContext(Dispatchers.IO) {
+    // ---------------------------------------------------------------- 传输层
+
+    /**
+     * 带重试的 GET：5xx / 429 / 超时 / 断连都重试；4xx（除 429）是请求本身的问题，直接报错。
+     */
+    private suspend fun fetch(url: String): String = withContext(Dispatchers.IO) {
+        var lastError = "未知错误"
+        for (attempt in 1..MAX_TRY) {
+            try {
+                val request = Request.Builder().url(url).header("User-Agent", UA).build()
+                client.newCall(request).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful) {
+                        when {
+                            body.isBlank() -> lastError = "返回为空"
+                            body.startsWith("<") -> lastError = "被网关拦截"
+                            else -> return@withContext body
+                        }
+                    } else {
+                        lastError = "HTTP ${resp.code}"
+                        if (resp.code in 400..499 && resp.code != 429) {
+                            throw Api.ApiException("音源拒绝了请求（${resp.code}）")
+                        }
+                    }
+                }
+            } catch (e: Api.ApiException) {
+                throw e
+            } catch (e: java.net.SocketTimeoutException) {
+                lastError = "网络超时"
+            } catch (e: java.io.IOException) {
+                lastError = "网络异常（${e.message ?: "连接失败"}）"
+            }
+            if (attempt < MAX_TRY) delay((250L shl (attempt - 1)) + Random.nextLong(0, 160))
+        }
+        throw Api.ApiException("音源繁忙（$lastError），已自动重试 $MAX_TRY 次，稍后再点一次")
+    }
+
+    private suspend fun gd(params: Map<String, String>): JsonElement {
         val query = params.entries.joinToString("&") {
             "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}"
         }
-        val request = Request.Builder()
-            .url("$BASE?$query")
-            .header("User-Agent", "AlgerTV/1.2")
-            .build()
-        // 老旧盒子 TLS 握手偏慢，超时类错误自动再试一次
-        var attempt = 0
-        while (true) {
-            attempt++
-            try {
-                client.newCall(request).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) throw Api.ApiException("内置音源返回 ${resp.code}")
-                    if (body.isBlank()) throw Api.ApiException("内置音源无返回，可能是该歌曲无版权或接口限流")
-                    if (body.startsWith("<")) throw Api.ApiException("内置音源被拦截，稍后再试")
-                    return@withContext json.parseToJsonElement(body)
-                }
-            } catch (e: java.net.SocketTimeoutException) {
-                if (attempt >= 2) throw Api.ApiException("网络超时，请检查盒子网络后点「搜索」重试")
-            } catch (e: java.io.IOException) {
-                if (attempt >= 2) throw Api.ApiException("网络异常：${e.message ?: "连接失败"}")
-            }
-        }
-        @Suppress("UNREACHABLE_CODE")
-        throw Api.ApiException("内置音源请求失败")
+        return json.parseToJsonElement(fetch("$BASE?$query"))
     }
+
+    private suspend fun meting(query: String): JsonElement =
+        json.parseToJsonElement(fetch("$METING?$query"))
+
+    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+    // ---------------------------------------------------------------- 解析工具
 
     private fun JsonObject.str(key: String): String {
         val e = this[key] ?: return ""
@@ -110,54 +159,99 @@ object BuiltinSource {
         )
     }
 
+    private val idInUrl = Regex("[?&]id=(\\d+)")
+
+    /** 备用实例的一条记录：标题/歌手/封面/直链/歌词地址都在里面，顺手入库 */
+    private fun JsonObject.metingSongOf(): Song? {
+        val url = str("url")
+        val lrc = str("lrc")
+        val id = idInUrl.find(url)?.groupValues?.get(1)?.toLongOrNull()
+            ?: idInUrl.find(lrc)?.groupValues?.get(1)?.toLongOrNull()
+            ?: return null
+        putUrl(id, url)
+        putLrc(id, lrc)
+        return Song(
+            id = id,
+            name = str("title").ifBlank { "未知歌曲" },
+            artist = str("author").ifBlank { "未知歌手" },
+            album = "",
+            cover = str("pic").takeIf { it.isNotBlank() },
+            durationMs = 0,
+        )
+    }
+
+    // ---------------------------------------------------------------- 对外能力
+
     suspend fun coverUrl(picId: String, size: Int = 300): String? {
         if (picId.isBlank()) return null
-        val root = get(mapOf("types" to "pic", "source" to "netease", "id" to picId, "size" to size.toString()))
-        return (root as? JsonObject)?.str("url")?.takeIf { it.isNotBlank() }
+        val root = runCatching {
+            gd(mapOf("types" to "pic", "source" to "netease", "id" to picId, "size" to size.toString()))
+        }.getOrNull() as? JsonObject ?: return null
+        return root.str("url").takeIf { it.isNotBlank() }
     }
 
     suspend fun searchSongs(keywords: String, limit: Int = 40): List<Song> {
-        val root = get(
+        val count = limit.coerceIn(1, 50)
+        val hit = runCatching { searchPrimary(keywords, count) }.getOrNull()
+        if (!hit.isNullOrEmpty()) return hit
+        // 主接口整片失败才走备用实例，别让一次搜索变成两次失败
+        return runCatching { searchMeting(keywords, count) }.getOrDefault(emptyList())
+    }
+
+    private suspend fun searchPrimary(keywords: String, count: Int): List<Song> {
+        val root = gd(
             mapOf(
                 "types" to "search",
                 "source" to "netease",
                 "name" to keywords,
-                "count" to limit.coerceIn(1, 50).toString(),
+                "count" to count.toString(),
                 "pages" to "1",
             ),
         )
         val rows = arr(root).mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val artists = arr(o["artist"]).mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-            val song = Song(
+            Song(
                 id = o.str("id").toLongOrNull() ?: 0L,
                 name = o.str("name"),
                 artist = artists.joinToString(" / ").ifBlank { "未知歌手" },
                 album = o.str("album"),
                 cover = null,
                 durationMs = 0,
-            )
-            song to o.str("pic_id")
+            ) to o.str("pic_id")
         }
         if (rows.isEmpty()) return emptyList()
-        // 只给前 4 首补封面：老盒子并发 TLS 握手慢，减少同时连接数
+        // 只给前 3 首补封面：老盒子并发 TLS 握手慢，减少同时连接数
         val covers = coroutineScope {
             rows.mapIndexed { index, pair ->
-                if (index < 4) {
-                    async { runCatching { coverUrl(pair.second) }.getOrNull() }
-                } else {
-                    async { null }
-                }
+                if (index < 3) async { runCatching { coverUrl(pair.second) }.getOrNull() }
+                else async { null }
             }.awaitAll()
         }
         return rows.mapIndexed { index, pair -> pair.first.copy(cover = covers.getOrNull(index)) }
+            .filter { it.id > 0 }
+    }
+
+    private suspend fun searchMeting(keywords: String, count: Int): List<Song> {
+        val root = meting("server=netease&type=search&id=${enc(keywords)}")
+        return arr(root).mapNotNull { (it as? JsonObject)?.metingSongOf() }.take(count)
     }
 
     /** 一次请求拿到歌单元信息 + 全部曲目 */
     suspend fun playlist(id: Long): Pair<PlaylistItem, List<Song>> {
-        val root = get(mapOf("types" to "playlist", "source" to "netease", "id" to id.toString())) as? JsonObject
-            ?: return PlaylistItem(id, "歌单", null) to emptyList()
-        val pl = root["playlist"] as? JsonObject ?: return PlaylistItem(id, "歌单", null) to emptyList()
+        val primary = runCatching { playlistPrimary(id) }.getOrNull()
+        if (primary != null && primary.second.isNotEmpty()) return primary
+        val fallback = runCatching { playlistMeting(id) }.getOrNull()
+        return fallback ?: (primary ?: (titleOf(id) to emptyList()))
+    }
+
+    private fun titleOf(id: Long): PlaylistItem =
+        toplists.firstOrNull { it.id == id } ?: PlaylistItem(id, "歌单", null)
+
+    private suspend fun playlistPrimary(id: Long): Pair<PlaylistItem, List<Song>> {
+        val root = gd(mapOf("types" to "playlist", "source" to "netease", "id" to id.toString()))
+            as? JsonObject ?: return titleOf(id) to emptyList()
+        val pl = root["playlist"] as? JsonObject ?: return titleOf(id) to emptyList()
         val item = PlaylistItem(
             id = pl.long("id").takeIf { it > 0 } ?: id,
             name = pl.str("name").ifBlank { "歌单" },
@@ -171,20 +265,38 @@ object BuiltinSource {
         return item to tracks
     }
 
+    private suspend fun playlistMeting(id: Long): Pair<PlaylistItem, List<Song>> {
+        val root = meting("server=netease&type=playlist&id=$id")
+        val tracks = arr(root).mapNotNull { (it as? JsonObject)?.metingSongOf() }
+        val base = titleOf(id)
+        return base.copy(count = tracks.size) to tracks
+    }
+
     suspend fun songUrl(id: Long): String? {
+        urlCache[id]?.takeIf { it.isNotBlank() }?.let { return it }
         for (br in listOf("320", "192", "128")) {
-            val root = get(
-                mapOf("types" to "url", "source" to "netease", "id" to id.toString(), "br" to br),
-            ) as? JsonObject ?: continue
+            val root = runCatching {
+                gd(mapOf("types" to "url", "source" to "netease", "id" to id.toString(), "br" to br))
+            }.getOrNull() as? JsonObject ?: continue
             val url = root.str("url")
-            if (url.isNotBlank()) return url
+            if (url.isNotBlank()) {
+                putUrl(id, url)
+                return url
+            }
         }
         return null
     }
 
     suspend fun lyric(id: Long): Pair<String, String> {
-        val root = get(mapOf("types" to "lyric", "source" to "netease", "id" to id.toString())) as? JsonObject
-            ?: return "" to ""
-        return root.str("lyric") to root.str("tlyric")
+        runCatching {
+            val root = gd(mapOf("types" to "lyric", "source" to "netease", "id" to id.toString()))
+                as? JsonObject ?: return@runCatching "" to ""
+            root.str("lyric") to root.str("tlyric")
+        }.getOrNull()?.let { (lyric, trans) ->
+            if (lyric.isNotBlank()) return lyric to trans
+        }
+        // 主接口取不到，看备用实例有没有留过歌词地址
+        val lrcUrl = lrcCache[id] ?: return "" to ""
+        return runCatching { fetch(lrcUrl) }.getOrDefault("") to ""
     }
 }

@@ -51,7 +51,8 @@ enum class PlayMode(val label: String, val glyph: String) {
 
 object PlayerEngine {
     /** 取流（解析直链）的超时上限，超时按本次失败处理并继续往下走 */
-    private const val URL_TIMEOUT_MS = 12_000L
+    // 内置音源现在自带 4 次重试（退避 250/500/1000ms），12s 常常不够它重试完，给到 22s
+    private const val URL_TIMEOUT_MS = 22_000L
 
     private lateinit var appContext: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
