@@ -10,3 +10,4 @@
 .cxx
 build-log.txt
 *.hprof
+build-log*.txt
