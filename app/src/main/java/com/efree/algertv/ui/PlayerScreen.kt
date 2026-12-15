@@ -216,8 +216,6 @@ private fun AudioSurface(state: PlayState, sessionId: Int) {
 
             // 歌词：右侧一整栏，水平居中，字号加大
             Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("歌词", color = TextDim, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(10.dp))
                 if (state.lyrics.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text("暂无歌词", color = TextDim, fontSize = 20.sp)
