@@ -252,3 +252,37 @@ app/src/main/java/com/efree/algertv/
 | 播放页 | 标题 25sp、歌词 26/20sp、进度时间 15sp，底栏与频谱未压盖 |
 
 已知遗留：进度条两端在「时长未知」（例如本地 .ns 非音频文件）时显示 `--:--`，属原有行为。
+
+---
+
+## 1.7.0 播放模式：顺序 / 循环 / 随机（2026-12-15）
+
+播放页右下角新增三个模式按钮，点一下即切换，选中项带 `✓` 且高亮，选择写入 SharedPreferences，重启后保持。
+
+**行为**
+
+| 模式 | 自动播完一首之后 | 手动「下一首 / 上一首」 |
+|---|---|---|
+| → 顺序 | 队列到最后一首就停（`playing=false`，不回头） | 到尾部回到第一首 |
+| ↻ 循环 | 回到第一首继续（列表循环，默认） | 环回 |
+| ⇄ 随机 | 从队列里随机挑一首，避开当前这首 | 同样随机 |
+
+**实现**
+
+- `player/PlayerEngine.kt`：新增 `enum class PlayMode(label, glyph)`（ORDER/LOOP/SHUFFLE），`_playMode: MutableStateFlow` + `setPlayMode()`；`next(auto)` 按模式分支，`randomIndex(size, avoid)` 最多试 32 次保证不和当前重样；`prev()` 在随机模式下也随机。`init()` 时从 `Settings.playModeName` 恢复。
+- `data/Settings.kt`：新增 `playModeName`（key `play_mode`，默认 LOOP）。
+- `ui/PlayerScreen.kt`：模式行放在底栏上方、右对齐（`padding(bottom = 88dp)`），三个按钮 `ActionButton(fontSize = 15.sp)`，选中项 `primary = true` 并在文字后加 `✓`——因为按钮获得焦点时背景会变成 `SurfaceHi`，只靠底色看不出选中，加个勾最直观。
+- 顺手修了一个焦点漏洞：播放页是浮层，之前从底栏按「上」焦点会跑到被盖住的左侧导航。现在底栏所有按钮的 `up` 都强制指向模式行（`focusProperties { up = modeFocus }`），模式行的 `up` 设为 `FocusRequester.Cancel`，`down` 回到「返回」。
+- 为提高模式行空间，播放页内边距 `bottom 120→168dp`、封面 300→262dp、频谱 92→68dp。
+
+**真机实测（3A / Android 9 / 1280x720）**
+
+| 检查项 | 结果 |
+|---|---|
+| 三个按钮 | 「→ 顺序 / ↻ 循环 / ⇄ 随机」右对齐在底栏上方，不与频谱、底栏压盖 |
+| 切换 | 点选后立即生效，选中项变绿底并带 `✓`，其余恢复深色 |
+| 持久化 | `run-as ... cat shared_prefs/alger_tv_prefs.xml` 看到 `play_mode=SHUFFLE / ORDER`，杀进程重进仍是上次选择 |
+| 焦点 | 底栏按「上」进入模式行，模式行按「下」回到「返回」，不再跑回左侧导航 |
+| 播放 | 切模式不影响正在播放的曲目，位置、频谱、歌词都连续 |
+
+注：随机/顺序的「播完自动换歌」逻辑靠队列驱动。本轮音源仍在 521，只有一首本地下载曲可播（队列里就一首），所以自动切歌这一支只看代码与状态水位，未能在多曲队列上跑通；等内置音源恢复后可再验一次。

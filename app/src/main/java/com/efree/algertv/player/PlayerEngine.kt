@@ -9,6 +9,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.efree.algertv.data.Api
 import com.efree.algertv.data.LyricLine
 import com.efree.algertv.data.MvItem
+import com.efree.algertv.data.Settings
 import com.efree.algertv.data.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,18 @@ data class PlayState(
     val lyrics: List<LyricLine> = emptyList(),
 )
 
+/** 播放模式：顺序（放完就停）/ 列表循环 / 随机 */
+enum class PlayMode(val label: String, val glyph: String) {
+    ORDER("顺序", "→"),
+    LOOP("循环", "↻"),
+    SHUFFLE("随机", "⇄"),
+    ;
+
+    companion object {
+        fun of(name: String?): PlayMode = entries.firstOrNull { it.name == name } ?: LOOP
+    }
+}
+
 object PlayerEngine {
     private lateinit var appContext: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -46,6 +59,15 @@ object PlayerEngine {
     private val _audioSessionId = MutableStateFlow(0)
     val audioSessionId: StateFlow<Int> = _audioSessionId
 
+    /** 当前播放模式，随设置持久化 */
+    private val _playMode = MutableStateFlow(PlayMode.LOOP)
+    val playMode: StateFlow<PlayMode> = _playMode
+
+    fun setPlayMode(mode: PlayMode) {
+        _playMode.value = mode
+        runCatching { Settings.playModeName = mode.name }
+    }
+
     var queue: List<Song> = emptyList()
         private set
     var index: Int = -1
@@ -53,6 +75,7 @@ object PlayerEngine {
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        _playMode.value = PlayMode.of(runCatching { Settings.playModeName }.getOrNull())
     }
 
     private fun player(): ExoPlayer {
@@ -221,11 +244,28 @@ object PlayerEngine {
         seekTo((p.currentPosition + deltaMs).coerceAtLeast(0))
     }
 
+    /** 随机挑一个和当前不同的下标 */
+    private fun randomIndex(size: Int, avoid: Int): Int {
+        if (size <= 1) return 0
+        var i = avoid
+        var guard = 0
+        while (i == avoid && guard++ < 32) {
+            i = (Math.random() * size).toInt().coerceIn(0, size - 1)
+        }
+        return i
+    }
+
     fun next(auto: Boolean = false) {
         if (queue.isEmpty()) return
+        if (_playMode.value == PlayMode.SHUFFLE) {
+            val idx = randomIndex(queue.size, index)
+            playSong(queue[idx], queue, idx)
+            return
+        }
         val nextIndex = index + 1
         if (nextIndex >= queue.size) {
-            if (auto) {
+            if (auto && _playMode.value == PlayMode.ORDER) {
+                // 顺序播放：放到最后一首就停
                 _state.value = _state.value.copy(playing = false)
             } else {
                 playSong(queue[0], queue, 0)
@@ -237,6 +277,11 @@ object PlayerEngine {
 
     fun prev() {
         if (queue.isEmpty()) return
+        if (_playMode.value == PlayMode.SHUFFLE) {
+            val idx = randomIndex(queue.size, index)
+            playSong(queue[idx], queue, idx)
+            return
+        }
         val prevIndex = if (index - 1 < 0) queue.lastIndex else index - 1
         playSong(queue[prevIndex], queue, prevIndex)
     }

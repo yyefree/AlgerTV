@@ -11,6 +11,7 @@ object Settings {
     private const val KEY_API = "api_base"
     private const val KEY_SOURCE = "audio_source"
     private const val KEY_DOWNLOADS = "downloads_json"
+    private const val KEY_PLAY_MODE = "play_mode"
 
     private lateinit var sp: SharedPreferences
 
@@ -39,5 +40,12 @@ object Settings {
         get() = sp.getString(KEY_DOWNLOADS, "[]") ?: "[]"
         set(value) {
             sp.edit().putString(KEY_DOWNLOADS, value).apply()
+        }
+
+    /** 播放模式：ORDER / LOOP / SHUFFLE */
+    var playModeName: String
+        get() = sp.getString(KEY_PLAY_MODE, "LOOP") ?: "LOOP"
+        set(value) {
+            sp.edit().putString(KEY_PLAY_MODE, value).apply()
         }
 }

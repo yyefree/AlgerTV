@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -44,15 +45,18 @@ import coil.compose.AsyncImage
 import com.efree.algertv.data.Downloads
 import com.efree.algertv.data.Song
 import com.efree.algertv.player.PlayState
+import com.efree.algertv.player.PlayMode
 import com.efree.algertv.player.PlayerEngine
 import kotlinx.coroutines.launch
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var downloadHint by remember { mutableStateOf<String?>(null) }
     var downloading by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
+    val modeFocus = remember { FocusRequester() }
     val sessionId by PlayerEngine.audioSessionId.collectAsState()
 
     LaunchedEffect(Unit) {
@@ -98,6 +102,33 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
             }
         }
 
+        // 播放模式：随机 / 顺序 / 循环
+        val playMode by PlayerEngine.playMode.collectAsState()
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 40.dp, end = 40.dp, bottom = 88.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayMode.entries.forEachIndexed { i, m ->
+                val active = playMode == m
+                ActionButton(
+                    text = if (active) "${m.glyph} ${m.label} ✓" else "${m.glyph} ${m.label}",
+                    onClick = { PlayerEngine.setPlayMode(m) },
+                    modifier = Modifier
+                        .then(if (i == 0) Modifier.focusRequester(modeFocus) else Modifier)
+                        .focusProperties {
+                            down = firstFocus
+                            up = FocusRequester.Cancel
+                        },
+                    primary = active,
+                    fontSize = 15.sp,
+                )
+            }
+        }
+
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -106,20 +137,22 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ActionButton("← 返回", onBack, modifier = Modifier.weight(1f).focusRequester(firstFocus), expand = true, fontSize = 17.sp)
-            ActionButton("⏮ 上一首", { PlayerEngine.prev() }, modifier = Modifier.weight(1f), expand = true, fontSize = 17.sp)
+            // 上键统一交给播放模式那一行，避免焦点跑回被盖住的左侧导航
+            val upToModes = Modifier.focusProperties { up = modeFocus }
+            ActionButton("← 返回", onBack, modifier = Modifier.weight(1f).focusRequester(firstFocus).then(upToModes), expand = true, fontSize = 17.sp)
+            ActionButton("⏮ 上一首", { PlayerEngine.prev() }, modifier = Modifier.weight(1f).then(upToModes), expand = true, fontSize = 17.sp)
             val playing = state.playing
             ActionButton(
                 if (playing) "⏸ 暂停" else "▶ 播放",
                 { PlayerEngine.toggle() },
-                modifier = Modifier.weight(1.15f),
+                modifier = Modifier.weight(1.15f).then(upToModes),
                 primary = true,
                 expand = true,
                 fontSize = 17.sp,
             )
-            ActionButton("⏭ 下一首", { PlayerEngine.next() }, modifier = Modifier.weight(1f), expand = true, fontSize = 17.sp)
-            ActionButton("« 10s", { PlayerEngine.seekBy(-10_000) }, modifier = Modifier.weight(0.85f), expand = true, fontSize = 17.sp)
-            ActionButton("10s »", { PlayerEngine.seekBy(10_000) }, modifier = Modifier.weight(0.85f), expand = true, fontSize = 17.sp)
+            ActionButton("⏭ 下一首", { PlayerEngine.next() }, modifier = Modifier.weight(1f).then(upToModes), expand = true, fontSize = 17.sp)
+            ActionButton("« 10s", { PlayerEngine.seekBy(-10_000) }, modifier = Modifier.weight(0.85f).then(upToModes), expand = true, fontSize = 17.sp)
+            ActionButton("10s »", { PlayerEngine.seekBy(10_000) }, modifier = Modifier.weight(0.85f).then(upToModes), expand = true, fontSize = 17.sp)
             val song = state.song
             if (song != null && song.id > 0) {
                 ActionButton(
@@ -140,7 +173,7 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
                             }
                         }
                     },
-                    modifier = Modifier.weight(0.95f),
+                    modifier = Modifier.weight(0.95f).then(upToModes),
                     expand = true,
                     fontSize = 17.sp,
                 )
@@ -152,10 +185,10 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
 @Composable
 private fun AudioSurface(state: PlayState, sessionId: Int) {
     val song = state.song ?: return
-    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 36.dp, bottom = 120.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 32.dp, bottom = 168.dp)) {
         Row(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.width(340.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(300.dp).clip(RoundedCornerShape(18.dp)).background(SurfaceHi)) {
+                Box(Modifier.size(262.dp).clip(RoundedCornerShape(18.dp)).background(SurfaceHi)) {
                     if (!song.cover.isNullOrBlank()) {
                         AsyncImage(
                             model = song.cover,
@@ -244,7 +277,7 @@ private fun AudioSurface(state: PlayState, sessionId: Int) {
         SpectrumBars(
             sessionId = sessionId,
             playing = state.playing,
-            modifier = Modifier.fillMaxWidth().height(92.dp),
+            modifier = Modifier.fillMaxWidth().height(68.dp),
         )
     }
 }
