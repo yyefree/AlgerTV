@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -24,13 +23,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.hypot
-import kotlin.math.ln
+import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
- * 播放页频谱：直接挂到 ExoPlayer 的 audio session 上，
- * 用系统 Visualizer 拿 FFT，画成对数列的柱状频谱。
- * 没权限或设备不支持时就是一条安静的底线，不会崩也不会装作有声音。
+ * 播放页频谱：挂到 ExoPlayer 的 audio session 上，用系统 Visualizer 取 FFT，
+ * 画成对数分频的柱状频谱。没权限或设备不支持时只显示一条安静的底线，不崩也不装作有声音。
+ *
+ * 2.6.1 起电平算法改成「每根柱子各自的 dB 包络」：
+ * 旧版用全局峰值做归一化，低频段的绝对幅度比高频段大两三个数量级，
+ * 高频带全被压到最小值附近、8 位量化后连整数都一样，看起来就是一排同高的小短柱。
  */
 @Composable
 fun SpectrumBars(
@@ -45,7 +49,10 @@ fun SpectrumBars(
 
     DisposableEffect(sessionId) {
         var vis: Visualizer? = null
-        var gmax = 0f
+        var lastLog = 0L
+        // 每根柱子各自的包络峰值与谷值（dB），换歌、换段落都能自己跟上去
+        val peak = FloatArray(barCount) { 0f }
+        val floor = FloatArray(barCount) { 0f }
         if (sessionId > 0) {
             runCatching {
                 val range = Visualizer.getCaptureSizeRange()
@@ -65,20 +72,40 @@ fun SpectrumBars(
                             fft: ByteArray?,
                             samplingRate: Int,
                         ) {
-                            if (fft == null || fft.size < 4) return
-                            val raw = toBars(fft, barCount)
-                            // 自动增益：跟随当前曲目电平，换歌或换音源都不用手调
-                            var frameMax = 0f
-                            for (v in raw) if (v > frameMax) frameMax = v
-                            gmax = if (frameMax > gmax) frameMax else gmax * 0.985f
-                            val scale = 1f / gmax.coerceAtLeast(10f)
+                            if (fft == null || fft.size < 8) return
+                            val db = bandDb(fft, barCount)
+                            if (DEBUG_SPECTRUM) {
+                                val nowMs = System.currentTimeMillis()
+                                if (nowMs - lastLog > 1000) {
+                                    lastLog = nowMs
+                                    android.util.Log.i(
+                                        "AlgerTvSpectrumDb",
+                                        db.joinToString(" ") { String.format("%.1f", it) },
+                                    )
+                                }
+                            }
                             val old = levels
                             val next = FloatArray(barCount)
                             for (i in 0 until barCount) {
-                                val lv = (raw[i] * scale).coerceIn(0f, 1f)
-                                val target = kotlin.math.sqrt(lv)
+                                val cur = db[i]
+                                // 每根柱子各自跟自己的最高点与最低点（dB 包络）
+                                peak[i] = if (cur > peak[i]) cur else (peak[i] - 0.40f).coerceAtLeast(0f)
+                                floor[i] = if (cur < floor[i]) cur else (floor[i] + 0.12f).coerceAtMost(peak[i])
+                                val span = (peak[i] - floor[i]).coerceAtLeast(1.2f)
+                                // 相对自身起伏（高频段信息量小，靠它撑起变化）
+                                val rel = ((cur - floor[i]) / span).coerceIn(0f, 1f)
+                                // 绝对电平（保证低频段本来就更壮，整体有形状）
+                                val abs = ((cur - 4f) / 36f).coerceIn(0f, 1f)
+                                // 该频带本身没有内容（8 位 FFT 在 6 kHz 以上常只剩 0~2 个量化单位）就别硬撑
+                                val active = ((peak[i] - 5f) / 4f).coerceIn(0f, 1f)
+                                // 低频段更看重「本来就更壮」的绝对电平，高频段更看重自身起伏，
+                                // 否则 6 kHz 以上那点 1~2 dB 的差别会被低频压成一条直线
+                                val hi = i.toFloat() / (barCount - 1).coerceAtLeast(1)
+                                val wRel = 0.25f + 0.45f * hi
+                                val mixed = ((1f - wRel) * abs + wRel * rel) * active
+                                val target = sqrt(mixed)
                                 next[i] = if (target > old[i]) {
-                                    old[i] + (target - old[i]) * 0.75f
+                                    old[i] + (target - old[i]) * 0.80f
                                 } else {
                                     old[i] + (target - old[i]) * smoothing
                                 }
@@ -87,7 +114,7 @@ fun SpectrumBars(
                             status = "ok"
                         }
                     },
-                    Visualizer.getMaxCaptureRate() / 2,
+                    Visualizer.getMaxCaptureRate(),
                     false,
                     true,
                 )
@@ -155,25 +182,50 @@ fun SpectrumBars(
     }
 }
 
-/** 把 Visualizer 的 FFT 字节流按对数分布压成 barCount 根柱子，取值 0..1 */
-private fun toBars(fft: ByteArray, barCount: Int): FloatArray {
+/** 打开后按 1 Hz 把各频带 dB 打到 logcat（调算法用，正式包关掉） */
+private const val DEBUG_SPECTRUM = false
+
+/**
+ * 把 Visualizer 的 FFT 字节流压成 barCount 个频带，每个频带取平均幅度并转 dB。
+ *
+ * 三个关键点：
+ * 1. 频带边界用「游标顺序切分」，每根柱子至少吃掉 1 个 bin、且互不重叠。
+ *    旧版用 `pow()` 直接截断取整，低频端好几根柱子落到同一个 bin，读出来当然一模一样。
+ * 2. 用频带内**平均**幅度而不是峰值：单个强 bin 会泄漏到相邻频带，峰值法会让一片柱子同高。
+ * 3. 只用到 34% 的 bin（约 7.5 kHz）。盒子的 Visualizer 是 8 位输出，实测 6 kHz 以上
+ *    平均幅度只剩 1~2 个量化单位，全在底噪里，画出来必然是一排同高的小短柱。
+ */
+private fun bandDb(fft: ByteArray, barCount: Int): FloatArray {
     val bins = fft.size / 2
     val out = FloatArray(barCount)
-    if (bins < 4) return out
-    val minBin = 1.0
-    val maxBin = bins.toDouble()
+    if (bins < 8) return out
+    // 丢掉 DC 与第一个超低频 bin（盒子上多数是直流偏置与盆架的隆隆声）
+    val first = 2
+    val top = (bins * 0.34f).roundToInt().coerceIn(first + barCount, bins)
+    val usable = (top - first).toFloat()
+    var cursor = first
     for (i in 0 until barCount) {
-        val from = (minBin * (maxBin / minBin).pow(i.toDouble() / barCount)).toInt().coerceIn(1, bins - 1)
-        val to = (minBin * (maxBin / minBin).pow((i + 1).toDouble() / barCount)).toInt().coerceIn(from + 1, bins)
-        var peak = 0f
-        for (b in from until to) {
+        val edge = first + usable * ((i + 1).toFloat() / barCount).pow(1.5f)
+        var to = edge.roundToInt().coerceAtLeast(cursor + 1).coerceAtMost(top)
+        if (to <= cursor) to = (cursor + 1).coerceAtMost(top)
+        var sum = 0f
+        var n = 0
+        for (b in cursor until to) {
             // FFT 的实部/虚部是有符号 8 位（-128..127），不能按无符号读
             val re = fft[b * 2].toFloat()
             val im = fft[b * 2 + 1].toFloat()
-            val mag = hypot(re, im)
-            if (mag > peak) peak = mag
+            sum += hypot(re, im)
+            n++
         }
-        out[i] = peak
+        val avg = if (n > 0) sum / n else 0f
+        out[i] = 20f * log10(avg + 1f) // 0 dB（1 个量化单位）…约 45 dB（满幅）
+        cursor = to
+        if (cursor >= top) {
+            // 分到头的柱子共享最后一个频带值，避免越界
+            val tail = out[i]
+            for (k in i + 1 until barCount) out[k] = tail
+            break
+        }
     }
     return out
 }
