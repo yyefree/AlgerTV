@@ -669,3 +669,15 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
   - 盒子只有 toybox + `ping`，没有 curl/wget，HTTP 死活只能在 App 内测；
   - `DefaultDataSource.Factory` 没有 `setDefaultRequestProperties`，UA 必须挂在 `DefaultHttpDataSource.Factory` 上再作为参数传进去；
   - 电台普遍 http↔https 混跳，`setAllowCrossProtocolRedirects(true)` 必须开，否则 302 直接失败。
+
+## 2.13.0 — 修「发现」页标签无法左右切换
+
+- **问题（真机复测发现）**：2.12.0 的「发现」页里，焦点停在 Audius 标签上按右，直接跳到下面列表的第 3 行并开始播放，ccMixter / 网络电台根本按不到。上一版是靠「上移到搜索框再左移两次」才勉强切过去，属于典型死路；用户拿到手只会觉得「换不了源」。
+- **根因**：音源标签所在的 `Row` 没有声明焦点组，Compose 的一维/二维焦点搜索在横向找不到更近的可聚焦项时，会按几何位置去下方列表里挑，于是右键被列表抢走。
+- **改法**：给标签行加 `Modifier.focusGroup()`，左右键只在组内循环（Audius ↔ ccMixter ↔ 网络电台 → 搜索框 → 重新加载），组内走到底才离开。
+- **真机验证**（CM311-1A / Android 9 / vc30）：
+  - Audius 标签右移一次 → 焦点落到 ccMixter 标签（列表不动）；再右 → 网络电台；确认后各自刷新列表；
+  - Audius 首曲播放正常（00:08/03:05）；ccMixter `I dunno` 正常出声（00:08/02:45，首包约 8 秒，属接口+防盗链两跳的正常延迟）；
+  - 网络电台 `MANGORADIO` 正常出声（00:09，频谱在动）；
+  - 侧栏进出「发现」页焦点恢复：从播放页返回后焦点在侧栏「随便听听」，按右直接进标签行，不再掉到列表。
+- 顺带记录：主盒 adbd 本次测试中仍会间歇掉线（`error: closed` → device offline），kill/restart adb server 后恢复，未影响验证结论。

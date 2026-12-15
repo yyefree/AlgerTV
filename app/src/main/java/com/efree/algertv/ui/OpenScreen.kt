@@ -1,6 +1,7 @@
 package com.efree.algertv.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -81,7 +82,8 @@ fun OpenScreen(onOpenPlayer: () -> Unit) {
         }
         Spacer(Modifier.height(14.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // focusGroup：遥控器左右键先在这行里走完音源标签，不会一步跳到下面的列表
+        Row(Modifier.focusGroup(), verticalAlignment = Alignment.CenterVertically) {
             OpenProvider.entries.forEach { p ->
                 ActionButton(
                     text = p.label,
