@@ -141,7 +141,7 @@ fun App() {
                 .fillMaxHeight()
                 .width(132.dp)
                 .background(ColorSurface()),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
@@ -149,31 +149,36 @@ fun App() {
                 color = Accent,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 18.dp, bottom = 12.dp),
+                modifier = Modifier.padding(top = 22.dp, bottom = 14.dp),
             )
-            // 随便听听：一键随机开播，不走页面切换
+            // 随便听听：一键随机开播，不走页面切换。
+            // 尺寸/字号/留白与下面的导航键完全一致，只是永远不算「选中」。
             FocusTile(
                 onClick = { casualListen() },
                 modifier = Modifier.width(108.dp),
                 shape = RoundedCornerShape(12.dp),
-                background = SurfaceHi,
+                background = androidx.compose.ui.graphics.Color.Transparent,
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(if (casualBusy) "…" else "🎲", color = Accent, fontSize = 20.sp)
+                    Text(
+                        text = if (casualBusy) "…" else "🎲",
+                        color = if (casualBusy) TextDim else Accent,
+                        fontSize = 25.sp,
+                    )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (casualBusy) "找歌中" else "随便听听",
-                        color = Accent,
-                        fontSize = 13.sp,
+                        color = TextDim,
+                        fontSize = 15.sp,
                     )
                 }
             }
             Rail.entries.forEach { rail ->
                 val selected = when (rail) {
-                    Rail.Home -> current is Dest.Home || current is Dest.Playlist
+                    Rail.Home -> current is Dest.Home
                     Rail.Search -> current is Dest.Search
                     Rail.Local -> current is Dest.Local
                     Rail.Downloads -> current is Dest.Downloads
@@ -195,6 +200,8 @@ fun App() {
                     modifier = Modifier.width(108.dp),
                     shape = RoundedCornerShape(12.dp),
                     background = if (selected) AccentDim else androidx.compose.ui.graphics.Color.Transparent,
+                    // 选中项拿到焦点时保持绿色底，不换成灰色，选中/未选中观感和其它键一致
+                    focusBackground = if (selected) AccentDim else SurfaceHi,
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),

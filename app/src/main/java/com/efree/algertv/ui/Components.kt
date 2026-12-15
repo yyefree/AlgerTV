@@ -56,6 +56,8 @@ fun FocusTile(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(14.dp),
     background: Color = SurfaceBg,
+    /** 获得焦点时的底色；导航类「选中」项可传自己的选中色，焦点移上来也不会把选中状态吃掉 */
+    focusBackground: Color = SurfaceHi,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -65,7 +67,7 @@ fun FocusTile(
         modifier = modifier
             .scale(scale)
             .clip(shape)
-            .background(if (focused) SurfaceHi else background)
+            .background(if (focused) focusBackground else background)
             .border(
                 width = if (focused) 3.dp else 1.dp,
                 color = if (focused) Accent else Color(0x1AFFFFFF),

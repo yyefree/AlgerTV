@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.7.0-orange)
+![version](https://img.shields.io/badge/version-2.7.1-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -174,6 +174,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.7.1 | 侧栏键位尺寸与选中态对齐：随便听听与导航键同尺寸，选中色不被焦点灰底盖住
 | 2.7.0 | 侧栏新增「随便听听」：随机挑榜 + 随机挑歌开播并切随机模式，取不到歌给提示
 | 2.6.1 | 修频谱「音柱一样高」：按频带取平均幅度转 dB、每柱独立包络、只取到 7.5 kHz
 | 2.6.0 | 16 个榜单全部显示：首页 4×4 榜单网格，搜索页键盘旁 2 列榜单侧栏
