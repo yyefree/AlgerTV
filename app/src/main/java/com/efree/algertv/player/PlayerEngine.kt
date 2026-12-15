@@ -1,6 +1,7 @@
 package com.efree.algertv.player
 
 import android.content.Context
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -18,9 +19,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class PlayState(
     val song: Song? = null,
@@ -47,10 +50,19 @@ enum class PlayMode(val label: String, val glyph: String) {
 }
 
 object PlayerEngine {
+    /** 取流（解析直链）的超时上限，超时按本次失败处理并继续往下走 */
+    private const val URL_TIMEOUT_MS = 12_000L
+
     private lateinit var appContext: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var exo: ExoPlayer? = null
     private var tickerJob: Job? = null
+
+    /** 点播序号：取流是异步的，用它识别「这次请求是否已被更晚的点击取代」 */
+    private var playSeq = 0
+
+    /** 自动连播时连续跳过的次数（音源限流时防止无限跳） */
+    private var autoChain = 0
 
     private val _state = MutableStateFlow(PlayState())
     val state: StateFlow<PlayState> = _state
@@ -100,10 +112,13 @@ object PlayerEngine {
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                    _state.value = _state.value.copy(
-                        playing = false,
-                        error = "播放失败：${error.errorCodeName}",
-                    )
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            playing = false,
+                            error = "播放失败：${error.errorCodeName}",
+                        )
+                    }
                 }
 
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -124,11 +139,18 @@ object PlayerEngine {
             while (isActive) {
                 val p = exo
                 if (p != null) {
-                    val s = _state.value
                     val pos = p.currentPosition.coerceAtLeast(0)
-                    val dur = p.duration.let { if (it > 0) it else s.song?.durationMs ?: 0L }
-                    if (pos != s.positionMs || dur != s.durationMs) {
-                        _state.value = s.copy(positionMs = pos, durationMs = dur)
+                    val dur = p.duration.let { if (it > 0) it else _state.value.song?.durationMs ?: 0L }
+                    // 必须用 update 原子合并：先前是「读旧快照 → copy → 整体回写」，
+                    // 一旦和 playSong 里刚设的 loading=false 撞上，就会把 loading 又刷回 true，
+                    // 页面从此卡在「解析中…」（放完一首自动下一首时最常见）。
+                    _state.update { s ->
+                        when {
+                            s.loading -> s
+                            pos != s.positionMs || dur != s.durationMs ->
+                                s.copy(positionMs = pos, durationMs = dur)
+                            else -> s
+                        }
                     }
                     // 部分老固件不会回调 onAudioSessionIdChanged，这里主动兜底拉取
                     runCatching {
@@ -141,13 +163,17 @@ object PlayerEngine {
         }
     }
 
-    fun playSong(song: Song, list: List<Song> = listOf(song), startIndex: Int = -1) =
-        playSong(song, list, startIndex, null)
-
     /** [readyUrl] 已拿到的直链：外部点播时先解析过一次，避免立刻二次请求被音源限流 */
-    fun playSong(song: Song, list: List<Song>, startIndex: Int, readyUrl: String?) {
+    fun playSong(
+        song: Song,
+        list: List<Song> = listOf(song),
+        startIndex: Int = -1,
+        readyUrl: String? = null,
+        autoAdvance: Boolean = false,
+    ) {
         queue = list
         index = if (startIndex >= 0) startIndex else list.indexOfFirst { it.id == song.id }
+        val seq = ++playSeq
         _state.value = _state.value.copy(
             song = song,
             mv = null,
@@ -159,44 +185,89 @@ object PlayerEngine {
             durationMs = song.durationMs,
         )
         scope.launch {
-            val lrcJob = launch {
-                runCatching {
-                    val (lrc, tlrc) = withContext(Dispatchers.IO) { Api.lyric(song.id) }
-                    val merged = Lrc.merge(Lrc.parse(lrc), Lrc.parse(tlrc))
-                    _state.value = _state.value.copy(lyrics = merged)
+            runCatching {
+                val lrcJob = launch {
+                    runCatching {
+                        val (lrc, tlrc) = withContext(Dispatchers.IO) { Api.lyric(song.id) }
+                        val merged = Lrc.merge(Lrc.parse(lrc), Lrc.parse(tlrc))
+                        if (seq == playSeq) _state.update { it.copy(lyrics = merged) }
+                    }
+                }
+                // 取流单独设 12s 上限：音源限流时内置节点的 callTimeout 有 45s，
+                // 不掐断的话切歌会长时间停在「解析中…」（超时按取流失败处理）
+                val url = readyUrl ?: runCatching {
+                    withTimeoutOrNull(URL_TIMEOUT_MS) {
+                        withContext(Dispatchers.IO) { Api.songUrl(song.id) }
+                    }
+                }.getOrNull()
+                // 期间又被点了别的歌，这次的结果直接丢掉，别覆盖新状态
+                if (seq != playSeq) {
+                    lrcJob.cancel()
+                    return@runCatching
+                }
+                if (url.isNullOrBlank()) {
+                    lrcJob.cancel()
+                    // 自动连播中某一首取不到流（常见于音源 429 限流）：直接跳过，别让整个队列停在这
+                    if (autoAdvance && autoChain < 3 && queue.size > 1) {
+                        autoChain++
+                        Log.w("AlgerTV", "取流失败，跳过：${song.name}（第 $autoChain 次）")
+                        next(auto = true)
+                        return@runCatching
+                    }
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            playing = false,
+                            error = "拿不到播放地址：该曲目可能无版权、需要登录或音源未解析",
+                        )
+                    }
+                    return@runCatching
+                }
+                autoChain = 0
+                val p = player()
+                p.setMediaItem(MediaItem.fromUri(url))
+                p.prepare()
+                p.playWhenReady = true
+                _state.update { it.copy(loading = false, playing = true, error = null) }
+                lrcJob.join()
+            }.onFailure { e ->
+                // 任何异常都要把 loading 收掉，否则界面会永远停在「解析中…」
+                Log.w("AlgerTV", "playSong 失败: ${song.name}", e)
+                if (seq == playSeq) _state.update {
+                    it.copy(
+                        loading = false,
+                        playing = false,
+                        error = "播放失败：${e.message ?: e.javaClass.simpleName}",
+                    )
                 }
             }
-            val url = readyUrl ?: runCatching { withContext(Dispatchers.IO) { Api.songUrl(song.id) } }.getOrNull()
-            if (url.isNullOrBlank()) {
-                _state.value = _state.value.copy(
-                    loading = false,
-                    playing = false,
-                    error = "拿不到播放地址：该曲目可能无版权、需要登录或音源未解析",
-                )
-                return@launch
-            }
-            val p = player()
-            p.setMediaItem(MediaItem.fromUri(url))
-            p.prepare()
-            p.playWhenReady = true
-            _state.value = _state.value.copy(loading = false, playing = true, error = null)
-            lrcJob.join()
         }
     }
 
     fun playVideo(mv: MvItem) {
-        _state.value = _state.value.copy(song = null, mv = mv, loading = true, error = null, lyrics = emptyList())
+        val seq = ++playSeq
+        _state.update { it.copy(song = null, mv = mv, videoUrl = null, loading = true, error = null, lyrics = emptyList()) }
         scope.launch {
-            val url = runCatching { withContext(Dispatchers.IO) { Api.mvUrl(mv.id) } }.getOrNull()
-            if (url.isNullOrBlank()) {
-                _state.value = _state.value.copy(loading = false, error = "拿不到 MV 地址")
-                return@launch
+            runCatching {
+                val url = withTimeoutOrNull(URL_TIMEOUT_MS) {
+                    withContext(Dispatchers.IO) { Api.mvUrl(mv.id) }
+                }
+                if (seq != playSeq) return@runCatching
+                if (url.isNullOrBlank()) {
+                    _state.update { it.copy(loading = false, error = "拿不到 MV 地址") }
+                    return@runCatching
+                }
+                val p = player()
+                p.setMediaItem(MediaItem.fromUri(url))
+                p.prepare()
+                p.playWhenReady = true
+                _state.update { it.copy(videoUrl = url, loading = false, playing = true) }
+            }.onFailure { e ->
+                Log.w("AlgerTV", "playVideo 失败: ${mv.name}", e)
+                if (seq == playSeq) _state.update {
+                    it.copy(loading = false, playing = false, error = "MV 播放失败：${e.message ?: e.javaClass.simpleName}")
+                }
             }
-            val p = player()
-            p.setMediaItem(MediaItem.fromUri(url))
-            p.prepare()
-            p.playWhenReady = true
-            _state.value = _state.value.copy(videoUrl = url, loading = false, playing = true)
         }
     }
 
@@ -204,6 +275,7 @@ object PlayerEngine {
     fun playLocal(path: String, title: String, artist: String) {
         queue = emptyList()
         index = -1
+        ++playSeq
         val file = java.io.File(path)
         if (!file.exists()) {
             _state.value = _state.value.copy(error = "文件不存在：$path")
@@ -222,7 +294,8 @@ object PlayerEngine {
                 if (lrc.exists()) withContext(Dispatchers.IO) { Lrc.parse(lrc.readText()) } else emptyList()
             }.getOrDefault(emptyList())
             if (sidecar.isNotEmpty()) {
-                _state.value = _state.value.copy(lyrics = sidecar)
+                // 只在本曲还是这首本地文件时贴歌词（中途可能已经切到别的歌）
+                _state.update { if (it.song?.id == -1L) it.copy(lyrics = sidecar) else it }
             }
         }
         val p = player()
@@ -259,35 +332,59 @@ object PlayerEngine {
         return i
     }
 
+    /**
+     * 同一首从头重播。媒体源已经在播放器里，直接 seek 回 0 即可，
+     * 不必重新解析直链——单曲循环时二次取流很容易被音源限流，页面就会一直「解析中…」。
+     */
+    private fun replayCurrent() {
+        val p = exo
+        if (p == null || p.mediaItemCount == 0) {
+            queue.getOrNull(index)?.let { playSong(it, queue, index) }
+            return
+        }
+        p.seekTo(0)
+        p.playWhenReady = true
+        _state.update { it.copy(loading = false, playing = true, error = null, positionMs = 0) }
+    }
+
     fun next(auto: Boolean = false) {
-        if (queue.isEmpty()) return
+        if (!auto) autoChain = 0
+        if (queue.isEmpty()) {
+            // 本地文件 / MV 没有队列，放完就停在原位，别卡在加载态
+            _state.update { it.copy(loading = false, playing = false) }
+            return
+        }
         if (_playMode.value == PlayMode.SHUFFLE) {
             val idx = randomIndex(queue.size, index)
-            playSong(queue[idx], queue, idx)
+            if (idx == index) replayCurrent() else playSong(queue[idx], queue, idx, autoAdvance = auto)
             return
         }
         val nextIndex = index + 1
         if (nextIndex >= queue.size) {
             if (auto && _playMode.value == PlayMode.ORDER) {
                 // 顺序播放：放到最后一首就停
-                _state.value = _state.value.copy(playing = false)
+                _state.update { it.copy(playing = false) }
+            } else if (queue.size == 1 || index <= 0) {
+                // 只有一首（例如语音点播），或回绕回的正是当前这首 → 原地重播
+                replayCurrent()
             } else {
-                playSong(queue[0], queue, 0)
+                playSong(queue[0], queue, 0, autoAdvance = auto)
             }
             return
         }
-        playSong(queue[nextIndex], queue, nextIndex)
+        playSong(queue[nextIndex], queue, nextIndex, autoAdvance = auto)
     }
 
     fun prev() {
         if (queue.isEmpty()) return
+        autoChain = 0
         if (_playMode.value == PlayMode.SHUFFLE) {
             val idx = randomIndex(queue.size, index)
-            playSong(queue[idx], queue, idx)
+            if (idx == index) replayCurrent() else playSong(queue[idx], queue, idx)
             return
         }
         val prevIndex = if (index - 1 < 0) queue.lastIndex else index - 1
-        playSong(queue[prevIndex], queue, prevIndex)
+        if (prevIndex == index) replayCurrent() else playSong(queue[prevIndex], queue, prevIndex)
     }
 
     fun release() {

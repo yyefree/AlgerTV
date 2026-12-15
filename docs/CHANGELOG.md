@@ -481,3 +481,23 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
   → AlgerTV 侧 `song hits=30` 选曲开播，播放页与频谱正常。**语音点歌行为与 2.4.0 一致，纯瘦身。**
 - 没动的部分：对外那两个入口（`com.efree.algertv.action.VOICE_PLAY` / `VOICE_CMD`）保持原样，
   adb、Tasker、HA 之类仍可直接点歌；`BridgeService` 前台服务与开机自启不变。
+
+
+## 2.5.1 修「放完一首就卡在解析中…」（2026-12-15）
+
+皇上反馈：一首歌播完，播放页一直显示「解析中…」，再没回到正常界面。
+
+- 根因是进度 ticker 的**写回竞态**：`startTicker()` 每 400ms 读一次 `_state.value` 快照，判断位置变了就 `_state.value = 快照.copy(positionMs=…)` 整体回写。
+  歌播完触发 `STATE_ENDED → next()`，`playSong` 先把 `loading=true`，取完流再置 `loading=false`；
+  如果 ticker 的旧快照（`loading=true`）恰好在这之后回写，`loading` 就被刷回 `true` 并**永久保持**——界面停在 `LoadingBox("解析中…")`。
+  歌与歌之间正好是位置/时长剧烈变化的时刻，所以这个坑几乎每次自动切歌都会踩到。
+- 修法：
+  - ticker 改用 `_state.update {}` 原子合并，且 `loading` 为真时直接跳过位置写回；绝不用旧快照整体覆盖；
+  - `playSong` / `playVideo` 全程 `runCatching` + `onFailure`，任何异常（含 `setMediaItem`/`prepare` 抛错）都必须把 `loading` 收掉并显示错误；
+  - 新增 `playSeq` 点播序号，异步取流回来先比对序号，过期结果直接丢弃，避免连点切歌时旧请求覆盖新状态；
+  - 新增 `replayCurrent()`：同一首从头播时直接 `seekTo(0)`，不再重新解析直链（单曲循环不再触发二次取流被限流）；
+  - 自动连播中某首取不到流（音源 429）时自动跳下一首，最多连跳 3 次，队列不再整段停住；
+  - `PlayerScreen` 的 `state.loading -> LoadingBox` 改为只在「还没有任何曲目」时整屏转圈，切歌时保留界面，顶部给一个「解析中…」小胶囊，不再整屏闪白；有错误时优先显示播放界面与顶部错误条。
+  - 取流单独加 12s 上限（`withTimeoutOrNull`）：内置音源节点的 `callTimeout` 是 45s，限流时切歌会在「解析中」干等半分钟以上，掐到 12s 就按失败处理、接着跳下一首。
+- 真机验证（2.5.1 / vc17，盒子 192.168.9.130）：语音点「生日快乐」，连续两次自然播完自动切歌（《生日快乐》小心绪 → 《happy birthday.》8bite → 《生日快乐（哄睡版）》贝乐虎），
+  每次都正常进新曲、进度条继续走、歌词与频谱刷新，未再出现「解析中…」。

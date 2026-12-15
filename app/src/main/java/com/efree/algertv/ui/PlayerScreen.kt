@@ -68,10 +68,27 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         when {
-            state.loading -> LoadingBox("解析中…")
+            // 首次进入（还没有任何曲目）才整屏转圈；切歌时保留界面，只在顶部提示，避免整屏闪
+            state.loading && state.error == null && state.song == null && state.mv == null ->
+                LoadingBox("解析中…")
             state.videoUrl != null -> VideoSurface(state)
             state.song != null -> AudioSurface(state, sessionId)
             else -> MessageBox("还没有在播放的内容")
+        }
+
+        // 切歌时（已有曲目、正在取流）在顶部给个小提示
+        if (state.loading && state.error == null && (state.song != null || state.mv != null)) {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.TopCenter) {
+                Text(
+                    text = "解析中…",
+                    color = TextMain,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SurfaceHi)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
         }
 
         // 顶部提示与错误
