@@ -1,0 +1,205 @@
+package com.efree.algertv.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.efree.algertv.data.Api
+import com.efree.algertv.data.MvItem
+import com.efree.algertv.data.PlaylistItem
+import com.efree.algertv.data.Settings
+import com.efree.algertv.data.Song
+import kotlinx.coroutines.launch
+
+private enum class SearchTab(val label: String) {
+    Songs("歌曲"), Playlists("歌单"), Mvs("MV")
+}
+
+@Composable
+fun SearchScreen(
+    onOpenPlaylist: (PlaylistItem) -> Unit,
+    onPlaySongs: (List<Song>, Int) -> Unit,
+    onPlayMv: (MvItem) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf(SearchTab.Songs) }
+    var keyboardVisible by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var songs by remember { mutableStateOf(emptyList<Song>()) }
+    var playlists by remember { mutableStateOf(emptyList<PlaylistItem>()) }
+    var mvs by remember { mutableStateOf(emptyList<MvItem>()) }
+    var hotWords by remember { mutableStateOf(emptyList<String>()) }
+    val scope = rememberCoroutineScope()
+    val firstFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { firstFocus.requestFocus() }
+    }
+
+    suspend fun runSearch(keyword: String, target: SearchTab = tab) {
+        if (keyword.isBlank()) return
+        loading = true
+        error = null
+        runCatching {
+            when (target) {
+                SearchTab.Songs -> songs = Api.searchSongs(keyword)
+                SearchTab.Playlists -> playlists = Api.searchPlaylists(keyword)
+                SearchTab.Mvs -> mvs = Api.searchMvs(keyword)
+            }
+        }.onFailure { error = it.message ?: "搜索失败" }
+        loading = false
+    }
+
+    LaunchedEffect(Unit) {
+        if (Settings.apiBase.isNotBlank()) {
+            hotWords = runCatching { Api.hotSearch() }.getOrDefault(emptyList())
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 24.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("搜索", color = TextMain, fontSize = 30.sp)
+            Spacer(Modifier.width(24.dp))
+            FocusTile(
+                onClick = { keyboardVisible = true },
+                modifier = Modifier.width(440.dp).focusRequester(firstFocus),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+            ) {
+                Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                    Text(
+                        text = query.ifBlank { "点这里输入关键词…" },
+                        color = if (query.isBlank()) TextDim else TextMain,
+                        fontSize = 17.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            ActionButton("搜索", { keyboardVisible = false; if (query.isNotBlank()) tab.let { t -> scope.launch { runSearch(query, t) } } }, primary = true)
+        }
+
+        if (keyboardVisible) {
+            Spacer(Modifier.height(14.dp))
+            VirtualKeyboard(
+                value = query,
+                onChange = { query = it },
+                onConfirm = {
+                    keyboardVisible = false
+                    if (query.isNotBlank()) {
+                        scope.launch { runSearch(query, tab) }
+                    }
+                },
+                onClose = { keyboardVisible = false },
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SearchTab.entries.forEach { t ->
+                ActionButton(
+                    text = t.label,
+                    onClick = {
+                        tab = t
+                        keyboardVisible = false
+                        if (query.isNotBlank()) scope.launch { runSearch(query, t) }
+                    },
+                    primary = tab == t,
+                )
+            }
+        }
+
+        if (hotWords.isNotEmpty() && songs.isEmpty() && playlists.isEmpty() && mvs.isEmpty() && !loading) {
+            Spacer(Modifier.height(20.dp))
+            SectionTitle("热门搜索", subtitle = "直接点，不用打字")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(hotWords) { _, word ->
+                    ActionButton(word, {
+                        query = word
+                        keyboardVisible = false
+                        scope.launch { runSearch(word, tab) }
+                    })
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Box(Modifier.fillMaxSize()) {
+            when {
+                loading -> LoadingBox("搜索中…")
+                error != null -> MessageBox(error!!, "去设置", onOpenSettings)
+                else -> when (tab) {
+                    SearchTab.Songs -> LazyColumn(
+                        contentPadding = PaddingValues(bottom = 40.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        itemsIndexed(songs) { i, song ->
+                            SongRow(
+                                index = i + 1,
+                                title = song.name,
+                                artist = "${song.artist} · ${song.album}",
+                                trailing = fmtDuration(song.durationMs),
+                                onClick = { onPlaySongs(songs, i) },
+                            )
+                        }
+                    }
+
+                    SearchTab.Playlists -> LazyColumn(
+                        contentPadding = PaddingValues(bottom = 40.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        itemsIndexed(playlists) { i, item ->
+                            SongRow(
+                                index = 0,
+                                title = item.name,
+                                artist = item.playCountText,
+                                trailing = "打开歌单",
+                                onClick = { onOpenPlaylist(item) },
+                            )
+                        }
+                    }
+
+                    SearchTab.Mvs -> LazyColumn(
+                        contentPadding = PaddingValues(bottom = 40.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        itemsIndexed(mvs) { _, mv ->
+                            SongRow(
+                                index = 0,
+                                title = mv.name,
+                                artist = mv.artist,
+                                trailing = "播放 MV",
+                                onClick = { onPlayMv(mv) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

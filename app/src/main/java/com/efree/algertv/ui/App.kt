@@ -1,0 +1,217 @@
+package com.efree.algertv.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.efree.algertv.data.PlaylistItem
+import com.efree.algertv.data.Song
+import com.efree.algertv.player.PlayerEngine
+
+sealed interface Dest {
+    data object Home : Dest
+    data object Search : Dest
+    data object Local : Dest
+    data object Downloads : Dest
+    data object Settings : Dest
+    data class Playlist(val item: PlaylistItem) : Dest
+}
+
+private enum class Rail(val label: String, val glyph: String) {
+    Home("推荐", "⌂"),
+    Search("搜索", "⌕"),
+    Local("本地", "▤"),
+    Downloads("下载", "⬇"),
+    Settings("设置", "⚙"),
+}
+
+@Composable
+fun App() {
+    val context = LocalContext.current
+    var stack by remember { mutableStateOf(listOf<Dest>(Dest.Home)) }
+    var showPlayer by remember { mutableStateOf(false) }
+    var showMvPlayer by remember { mutableStateOf(false) }
+    val state by PlayerEngine.state.collectAsState()
+
+    val current = stack.last()
+
+    fun openPlaylist(item: PlaylistItem) {
+        stack = stack + Dest.Playlist(item)
+    }
+
+    fun playSongs(list: List<Song>, index: Int) {
+        if (list.isEmpty()) return
+        PlayerEngine.playSong(list[index.coerceIn(0, list.lastIndex)], list, index.coerceIn(0, list.lastIndex))
+        showPlayer = true
+    }
+
+    fun go(dest: Dest) {
+        stack = listOf(dest)
+    }
+
+    BackHandler(enabled = true) {
+        when {
+            showPlayer && showMvPlayer -> {
+                showPlayer = false
+                showMvPlayer = false
+            }
+
+            showPlayer -> showPlayer = false
+            stack.size > 1 -> stack = stack.dropLast(1)
+        }
+    }
+
+    Row(Modifier.fillMaxSize().background(Bg)) {
+        // 左侧导航
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(112.dp)
+                .background(ColorSurface()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "ALGER",
+                color = Accent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 26.dp, bottom = 18.dp),
+            )
+            Rail.entries.forEach { rail ->
+                val selected = when (rail) {
+                    Rail.Home -> current is Dest.Home || current is Dest.Playlist
+                    Rail.Search -> current is Dest.Search
+                    Rail.Local -> current is Dest.Local
+                    Rail.Downloads -> current is Dest.Downloads
+                    Rail.Settings -> current is Dest.Settings
+                }
+                FocusTile(
+                    onClick = {
+                        if (current is Dest.Playlist) stack = listOf(Dest.Home)
+                        go(
+                            when (rail) {
+                                Rail.Home -> Dest.Home
+                                Rail.Search -> Dest.Search
+                                Rail.Local -> Dest.Local
+                                Rail.Downloads -> Dest.Downloads
+                                Rail.Settings -> Dest.Settings
+                            },
+                        )
+                    },
+                    modifier = Modifier.width(88.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    background = if (selected) AccentDim else androidx.compose.ui.graphics.Color.Transparent,
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(rail.glyph, color = if (selected) TextMain else TextDim, fontSize = 20.sp)
+                        Text(rail.label, color = if (selected) TextMain else TextDim, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Box(Modifier.weight(1f)) {
+                when (val dest = current) {
+                    is Dest.Home -> HomeScreen(
+                        onOpenPlaylist = { openPlaylist(it) },
+                        onOpenSettings = { go(Dest.Settings) },
+                    )
+
+                    is Dest.Search -> SearchScreen(
+                        onOpenPlaylist = { openPlaylist(it) },
+                        onPlaySongs = { list, index -> playSongs(list, index) },
+                        onPlayMv = { mv ->
+                            PlayerEngine.playVideo(mv)
+                            showMvPlayer = true
+                            showPlayer = true
+                        },
+                        onOpenSettings = { go(Dest.Settings) },
+                    )
+
+                    is Dest.Local -> LocalScreen(onOpenPlayer = { showMvPlayer = false; showPlayer = true })
+                    is Dest.Downloads -> DownloadsScreen(onOpenPlayer = { showMvPlayer = false; showPlayer = true })
+                    is Dest.Settings -> SettingsScreen()
+                    is Dest.Playlist -> PlaylistScreen(
+                        playlist = dest.item,
+                        onPlaySongs = { list, index -> playSongs(list, index) },
+                        onPlayAll = { list -> playSongs(list, 0) },
+                    )
+                }
+            }
+
+            // 底部迷你播放条
+            if (state.song != null && !showPlayer) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .background(SurfaceBg)
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "♪ ${state.song?.name.orEmpty()}",
+                        color = TextMain,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = state.song?.artist.orEmpty(),
+                        color = TextDim,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(18.dp))
+                    ActionButton(if (state.playing) "⏸" else "▶", { PlayerEngine.toggle() })
+                    Spacer(Modifier.width(8.dp))
+                    ActionButton("打开播放页", { showMvPlayer = false; showPlayer = true })
+                }
+            }
+        }
+    }
+
+    if (showPlayer) {
+        Box(Modifier.fillMaxSize()) {
+            PlayerScreen(
+                state = state,
+                context = context,
+                onBack = { showPlayer = false; showMvPlayer = false },
+            )
+        }
+    }
+}
+
+private fun ColorSurface() = androidx.compose.ui.graphics.Color(0xFF0E1524)

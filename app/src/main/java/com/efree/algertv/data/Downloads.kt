@@ -1,0 +1,74 @@
+package com.efree.algertv.data
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+object Downloads {
+    private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    fun list(): List<DownloadRecord> = runCatching {
+        json.decodeFromString(ListSerializer(DownloadRecord.serializer()), Settings.downloadsJson)
+    }.getOrDefault(emptyList())
+
+    private fun save(records: List<DownloadRecord>) {
+        Settings.downloadsJson = json.encodeToString(ListSerializer(DownloadRecord.serializer()), records)
+    }
+
+    /** 下载并保存，返回保存后的记录 */
+    suspend fun download(context: Context, song: Song, onProgress: (Int) -> Unit = {}): Result<DownloadRecord> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val url = Api.songUrl(song.id) ?: error("拿不到播放地址，无法下载")
+                val safeName = (song.artist + " - " + song.name)
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    .take(80)
+                val ext = url.substringBefore('?').substringAfterLast('.', "mp3").let {
+                    if (it.length in 2..4) it else "mp3"
+                }
+                val file = File(LocalMusic.downloadedDir(context), "$safeName.$ext")
+                client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                    val body = resp.body ?: error("下载失败：响应为空")
+                    val total = body.contentLength()
+                    body.byteStream().use { input ->
+                        file.outputStream().use { output ->
+                            val buf = ByteArray(64 * 1024)
+                            var read: Long = 0
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                output.write(buf, 0, n)
+                                read += n
+                                if (total > 0) onProgress(((read * 100) / total).toInt())
+                            }
+                        }
+                    }
+                }
+                val record = DownloadRecord(
+                    id = song.id,
+                    name = song.name,
+                    artist = song.artist,
+                    filePath = file.absolutePath,
+                    time = System.currentTimeMillis(),
+                )
+                val records = list().filterNot { it.filePath == record.filePath } + record
+                save(records)
+                record
+            }
+        }
+
+    fun remove(record: DownloadRecord) {
+        runCatching { File(record.filePath).delete() }
+        save(list().filterNot { it.filePath == record.filePath })
+    }
+}
