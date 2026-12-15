@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +34,7 @@ import com.efree.algertv.data.MvItem
 import com.efree.algertv.data.PlaylistItem
 import com.efree.algertv.data.Settings
 import com.efree.algertv.data.Song
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class SearchTab(val label: String) {
@@ -57,6 +59,13 @@ fun SearchScreen(
     var hotWords by remember { mutableStateOf(emptyList<String>()) }
     val scope = rememberCoroutineScope()
     val firstFocus = remember { FocusRequester() }
+    val keyboardFocus = remember { FocusRequester() }
+    val searchBtnFocus = remember { FocusRequester() }
+
+    // 键盘收起后焦点会丢，主动挪到「搜索」按钮，避免按键落到左侧导航上
+    LaunchedEffect(keyboardVisible) {
+        if (!keyboardVisible) runCatching { searchBtnFocus.requestFocus() }
+    }
 
     LaunchedEffect(Unit) {
         runCatching { firstFocus.requestFocus() }
@@ -76,6 +85,18 @@ fun SearchScreen(
         loading = false
     }
 
+    // 键盘上的「搜索」是在按键事件里触发的，先让这次按键走完再收起键盘，
+    // 否则焦点会在收起瞬间落到左侧导航上，把这一次回车吃掉。
+    fun submit() {
+        val keyword = query
+        keyboardVisible = false
+        if (keyword.isBlank()) return
+        scope.launch {
+            delay(120)
+            runSearch(keyword, tab)
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (Settings.apiBase.isNotBlank()) {
             hotWords = runCatching { Api.hotSearch() }.getOrDefault(emptyList())
@@ -88,7 +109,10 @@ fun SearchScreen(
             Spacer(Modifier.width(24.dp))
             FocusTile(
                 onClick = { keyboardVisible = true },
-                modifier = Modifier.width(440.dp).focusRequester(firstFocus),
+                modifier = Modifier
+                    .width(440.dp)
+                    .focusRequester(firstFocus)
+                    .focusProperties { down = keyboardFocus },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
             ) {
                 Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
@@ -100,7 +124,12 @@ fun SearchScreen(
                 }
             }
             Spacer(Modifier.width(14.dp))
-            ActionButton("搜索", { keyboardVisible = false; if (query.isNotBlank()) tab.let { t -> scope.launch { runSearch(query, t) } } }, primary = true)
+            ActionButton(
+                text = "搜索",
+                onClick = { submit() },
+                modifier = Modifier.focusRequester(searchBtnFocus),
+                primary = true,
+            )
         }
 
         if (keyboardVisible) {
@@ -108,13 +137,10 @@ fun SearchScreen(
             VirtualKeyboard(
                 value = query,
                 onChange = { query = it },
-                onConfirm = {
-                    keyboardVisible = false
-                    if (query.isNotBlank()) {
-                        scope.launch { runSearch(query, tab) }
-                    }
-                },
+                onConfirm = { submit() },
                 onClose = { keyboardVisible = false },
+                modifier = Modifier.focusProperties { up = firstFocus },
+                focusRequester = keyboardFocus,
             )
         }
 
@@ -151,7 +177,9 @@ fun SearchScreen(
         Box(Modifier.fillMaxSize()) {
             when {
                 loading -> LoadingBox("搜索中…")
-                error != null -> MessageBox(error!!, "去设置", onOpenSettings)
+                error != null -> MessageBox(error!!, "重试") {
+                    scope.launch { runSearch(query, tab) }
+                }
                 else -> when (tab) {
                     SearchTab.Playlists -> if (Api.isBuiltin) {
                         MessageBox("内置音源只支持搜歌，歌单搜索需要自建服务", "去设置", onOpenSettings)
@@ -200,7 +228,7 @@ fun SearchScreen(
                                 index = i + 1,
                                 title = song.name,
                                 artist = "${song.artist} · ${song.album}",
-                                trailing = fmtDuration(song.durationMs),
+                                trailing = if (song.durationMs > 0) fmtDuration(song.durationMs) else "",
                                 onClick = { onPlaySongs(songs, i) },
                             )
                         }

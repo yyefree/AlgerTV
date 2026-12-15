@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -23,13 +24,24 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -198,14 +210,18 @@ fun MessageBox(message: String, actionText: String? = null, onAction: (() -> Uni
     }
 }
 
-private val keyboardRows = listOf(
+private val kbRows = listOf(
     listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
     listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
     listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
     listOf("z", "x", "c", "v", "b", "n", "m"),
 )
+private val kbActions = listOf("空格", "退格", "清空", "搜索", "收起")
 
-/** 遥控器虚拟键盘：字母数字 + 空格/退格/清空/搜索 */
+/**
+ * 遥控器虚拟键盘：整块键盘只算一个焦点，方向盘在内部走格子。
+ * 这样不会出现「最右一列按不下键」的情况，硬件键盘（USB/蓝牙）的字符也能直接吃进来。
+ */
 @Composable
 fun VirtualKeyboard(
     value: String,
@@ -213,40 +229,117 @@ fun VirtualKeyboard(
     onConfirm: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester = remember { FocusRequester() },
 ) {
+    var row by remember { mutableStateOf(1) }
+    var col by remember { mutableStateOf(0) }
+    var hasFocus by remember { mutableStateOf(false) }
+
+    fun rowSize(r: Int) = if (r < kbRows.size) kbRows[r].size else kbActions.size
+
+    fun trigger(label: String) {
+        when (label) {
+            "空格" -> onChange("$value ")
+            "退格" -> onChange(value.dropLast(1))
+            "清空" -> onChange("")
+            "搜索" -> onConfirm()
+            "收起" -> onClose()
+            else -> onChange(value + label)
+        }
+    }
+
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .background(SurfaceBg)
+            .border(
+                width = if (hasFocus) 2.dp else 1.dp,
+                color = if (hasFocus) Accent else Color(0x1AFFFFFF),
+                shape = RoundedCornerShape(18.dp),
+            )
+            .onKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (e.key) {
+                    Key.DirectionLeft -> {
+                        if (col > 0) col -= 1
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        if (col < rowSize(row) - 1) col += 1
+                        true
+                    }
+                    Key.DirectionUp -> {
+                        if (row > 0) {
+                            row -= 1
+                            col = col.coerceAtMost(rowSize(row) - 1)
+                        }
+                        true
+                    }
+                    Key.DirectionDown -> {
+                        if (row < kbRows.size) {
+                            row += 1
+                            col = col.coerceAtMost(rowSize(row) - 1)
+                        }
+                        true
+                    }
+                    Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
+                        val label = if (row < kbRows.size) kbRows[row][col] else kbActions[col]
+                        trigger(label)
+                        true
+                    }
+                    else -> {
+                        val code = e.utf16CodePoint
+                        if (code in 32..126) {
+                            onChange(value + code.toChar())
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                }
+            }
+            .focusRequester(focusRequester)
+            .onFocusChanged { hasFocus = it.isFocused }
+            .focusable()
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("输入关键词（拼音/英文/数字；插 U 盘或蓝牙键盘可直接打中文）", color = TextDim, fontSize = 12.sp)
-        keyboardRows.forEach { row ->
+        Text("输入关键词（拼音/英文/数字；插 U 盘或蓝牙键盘可直接打字）", color = TextDim, fontSize = 12.sp)
+        kbRows.forEachIndexed { r, keys ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { key -> KeyCap(key) { onChange(value + key) } }
+                keys.forEachIndexed { c, label ->
+                    KeyCap(label, selected = hasFocus && row == r && col == c)
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KeyCap("空格", wide = true) { onChange("$value ") }
-            KeyCap("退格") { onChange(value.dropLast(1)) }
-            KeyCap("清空") { onChange("") }
-            KeyCap("搜索", primary = true) { onConfirm() }
-            KeyCap("收起") { onClose() }
+            kbActions.forEachIndexed { c, label ->
+                KeyCap(
+                    label,
+                    selected = hasFocus && row == kbRows.size && col == c,
+                    wide = label == "空格",
+                    primary = label == "搜索",
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun KeyCap(text: String, wide: Boolean = false, primary: Boolean = false, onClick: () -> Unit) {
-    FocusTile(
-        onClick = onClick,
-        modifier = Modifier.width(if (wide) 110.dp else 52.dp),
-        shape = RoundedCornerShape(8.dp),
-        background = if (primary) AccentDim else SurfaceHi,
+private fun KeyCap(text: String, selected: Boolean, wide: Boolean = false, primary: Boolean = false) {
+    Box(
+        modifier = Modifier
+            .width(if (wide) 110.dp else 52.dp)
+            .height(44.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) AccentDim else if (primary) AccentDim else SurfaceHi)
+            .border(
+                width = if (selected) 3.dp else 1.dp,
+                color = if (selected) Accent else Color(0x1AFFFFFF),
+                shape = RoundedCornerShape(8.dp),
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.height(44.dp).width(if (wide) 110.dp else 52.dp), contentAlignment = Alignment.Center) {
-            Text(text = text, color = TextMain, fontSize = if (text.length > 1) 13.sp else 16.sp)
-        }
+        Text(text = text, color = TextMain, fontSize = if (text.length > 1) 13.sp else 16.sp)
     }
 }

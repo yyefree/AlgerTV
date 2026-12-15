@@ -26,8 +26,9 @@ object BuiltinSource {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -50,15 +51,28 @@ object BuiltinSource {
         }
         val request = Request.Builder()
             .url("$BASE?$query")
-            .header("User-Agent", "AlgerTV/1.1")
+            .header("User-Agent", "AlgerTV/1.2")
             .build()
-        client.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Api.ApiException("内置音源返回 ${resp.code}")
-            if (body.isBlank()) throw Api.ApiException("内置音源无返回，可能是该歌曲无版权或接口限流")
-            if (body.startsWith("<")) throw Api.ApiException("内置音源被拦截，稍后再试")
-            json.parseToJsonElement(body)
+        // 老旧盒子 TLS 握手偏慢，超时类错误自动再试一次
+        var attempt = 0
+        while (true) {
+            attempt++
+            try {
+                client.newCall(request).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw Api.ApiException("内置音源返回 ${resp.code}")
+                    if (body.isBlank()) throw Api.ApiException("内置音源无返回，可能是该歌曲无版权或接口限流")
+                    if (body.startsWith("<")) throw Api.ApiException("内置音源被拦截，稍后再试")
+                    return@withContext json.parseToJsonElement(body)
+                }
+            } catch (e: java.net.SocketTimeoutException) {
+                if (attempt >= 2) throw Api.ApiException("网络超时，请检查盒子网络后点「搜索」重试")
+            } catch (e: java.io.IOException) {
+                if (attempt >= 2) throw Api.ApiException("网络异常：${e.message ?: "连接失败"}")
+            }
         }
+        @Suppress("UNREACHABLE_CODE")
+        throw Api.ApiException("内置音源请求失败")
     }
 
     private fun JsonObject.str(key: String): String {
@@ -114,10 +128,10 @@ object BuiltinSource {
             song to o.str("pic_id")
         }
         if (rows.isEmpty()) return emptyList()
-        // 只给前 8 首补封面，避免一次打太多请求
+        // 只给前 4 首补封面：老盒子并发 TLS 握手慢，减少同时连接数
         val covers = coroutineScope {
             rows.mapIndexed { index, pair ->
-                if (index < 8) {
+                if (index < 4) {
                     async { runCatching { coverUrl(pair.second) }.getOrNull() }
                 } else {
                     async { null }
