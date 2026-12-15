@@ -102,17 +102,24 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 408.dp, end = 56.dp, top = 20.dp, bottom = 28.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 22.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ActionButton("← 返回", onBack, modifier = Modifier.focusRequester(firstFocus))
-            ActionButton("⏮ 上一首", { PlayerEngine.prev() })
+            ActionButton("← 返回", onBack, modifier = Modifier.weight(1f).focusRequester(firstFocus), expand = true, fontSize = 17.sp)
+            ActionButton("⏮ 上一首", { PlayerEngine.prev() }, modifier = Modifier.weight(1f), expand = true, fontSize = 17.sp)
             val playing = state.playing
-            ActionButton(if (playing) "⏸ 暂停" else "▶ 播放", { PlayerEngine.toggle() }, primary = true)
-            ActionButton("⏭ 下一首", { PlayerEngine.next() })
-            ActionButton("« 10s", { PlayerEngine.seekBy(-10_000) })
-            ActionButton("10s »", { PlayerEngine.seekBy(10_000) })
+            ActionButton(
+                if (playing) "⏸ 暂停" else "▶ 播放",
+                { PlayerEngine.toggle() },
+                modifier = Modifier.weight(1.15f),
+                primary = true,
+                expand = true,
+                fontSize = 17.sp,
+            )
+            ActionButton("⏭ 下一首", { PlayerEngine.next() }, modifier = Modifier.weight(1f), expand = true, fontSize = 17.sp)
+            ActionButton("« 10s", { PlayerEngine.seekBy(-10_000) }, modifier = Modifier.weight(0.85f), expand = true, fontSize = 17.sp)
+            ActionButton("10s »", { PlayerEngine.seekBy(10_000) }, modifier = Modifier.weight(0.85f), expand = true, fontSize = 17.sp)
             val song = state.song
             if (song != null && song.id > 0) {
                 ActionButton(
@@ -133,6 +140,9 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
                             }
                         }
                     },
+                    modifier = Modifier.weight(0.95f),
+                    expand = true,
+                    fontSize = 17.sp,
                 )
             }
         }
@@ -142,88 +152,99 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
 @Composable
 private fun AudioSurface(state: PlayState, sessionId: Int) {
     val song = state.song ?: return
-    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 48.dp, bottom = 108.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 40.dp, bottom = 108.dp)) {
         Row(Modifier.weight(1f).fillMaxWidth()) {
-        Column(Modifier.width(360.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(320.dp).clip(RoundedCornerShape(18.dp)).background(SurfaceHi)) {
-                if (!song.cover.isNullOrBlank()) {
-                    AsyncImage(
-                        model = song.cover,
-                        contentDescription = song.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Text("♪", color = Accent, fontSize = 70.sp, modifier = Modifier.align(Alignment.Center))
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                text = song.name,
-                color = TextMain,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                textAlign = TextAlign.Center,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(text = song.artist, color = TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-
-            Spacer(Modifier.height(22.dp))
-            val fraction = if (state.durationMs > 0) {
-                (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
-            } else 0f
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(SurfaceHi)) {
-                Box(Modifier.fillMaxWidth(fraction).height(6.dp).background(Accent))
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = fmtProgress(state.positionMs, state.durationMs),
-                color = TextDim,
-                fontSize = 12.sp,
-            )
-        }
-
-        Spacer(Modifier.width(44.dp))
-
-        Column(Modifier.weight(1f)) {
-            Text("歌词", color = TextDim, fontSize = 12.sp)
-            Spacer(Modifier.height(10.dp))
-            if (state.lyrics.isEmpty()) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("暂无歌词", color = TextDim, fontSize = 16.sp)
-                }
-            } else {
-                val listState = rememberLazyListState()
-                val currentIndex = state.lyrics.indexOfLast { it.timeMs <= state.positionMs }
-                LaunchedEffect(currentIndex) {
-                    if (currentIndex >= 0) {
-                        listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
-                    }
-                }
-                LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    itemsIndexed(state.lyrics) { i, line ->
-                        val active = i == currentIndex
-                        Text(
-                            text = line.text.ifBlank { "♪" },
-                            color = if (active) Accent else TextDim,
-                            fontSize = if (active) 20.sp else 16.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            Column(Modifier.width(340.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(300.dp).clip(RoundedCornerShape(18.dp)).background(SurfaceHi)) {
+                    if (!song.cover.isNullOrBlank()) {
+                        AsyncImage(
+                            model = song.cover,
+                            contentDescription = song.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
                         )
+                    } else {
+                        Text("♪", color = Accent, fontSize = 70.sp, modifier = Modifier.align(Alignment.Center))
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = song.name,
+                    color = TextMain,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(text = song.artist, color = TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            Spacer(Modifier.width(40.dp))
+
+            // 歌词：右侧一整栏，水平居中，字号加大
+            Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("歌词", color = TextDim, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                if (state.lyrics.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("暂无歌词", color = TextDim, fontSize = 18.sp)
+                    }
+                } else {
+                    val listState = rememberLazyListState()
+                    val currentIndex = state.lyrics.indexOfLast { it.timeMs <= state.positionMs }
+                    LaunchedEffect(currentIndex) {
+                        if (currentIndex >= 0) {
+                            listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
+                        }
+                    }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        itemsIndexed(state.lyrics) { i, line ->
+                            val active = i == currentIndex
+                            Text(
+                                text = line.text.ifBlank { "♪" },
+                                color = if (active) Accent else TextDim,
+                                fontSize = if (active) 26.sp else 20.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                            )
+                        }
                     }
                 }
             }
         }
+
+        Spacer(Modifier.height(12.dp))
+        // 进度条横向铺满，时间放在两端
+        val fraction = if (state.durationMs > 0) {
+            (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+        } else 0f
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(text = fmtDuration(state.positionMs), color = TextDim, fontSize = 13.sp)
+            Spacer(Modifier.width(16.dp))
+            Box(Modifier.weight(1f).height(8.dp).clip(CircleShape).background(SurfaceHi)) {
+                Box(Modifier.fillMaxWidth(fraction).height(8.dp).background(Accent))
+            }
+            Spacer(Modifier.width(16.dp))
+            Text(
+                text = fmtDuration(state.durationMs),
+                color = TextDim,
+                fontSize = 13.sp,
+            )
         }
 
-        Spacer(Modifier.height(14.dp))
-        // 频谱整条横跨左右两栏，从左边专辑封面下方一直铺到右边
+        Spacer(Modifier.height(12.dp))
+        // 频谱整条横跨左右两栏
         SpectrumBars(
             sessionId = sessionId,
             playing = state.playing,
-            modifier = Modifier.fillMaxWidth().height(96.dp),
+            modifier = Modifier.fillMaxWidth().height(88.dp),
         )
     }
 }

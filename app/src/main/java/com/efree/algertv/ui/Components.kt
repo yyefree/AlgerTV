@@ -173,15 +173,27 @@ fun SongRow(
 }
 
 @Composable
-fun ActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
+fun ActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    expand: Boolean = false,
+    fontSize: androidx.compose.ui.unit.TextUnit = 15.sp,
+) {
     FocusTile(
         onClick = onClick,
         modifier = modifier,
         shape = RoundedCornerShape(24.dp),
         background = if (primary) AccentDim else SurfaceBg,
     ) {
-        Box(modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-            Text(text = text, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        val boxModifier = if (expand) {
+            Modifier.fillMaxWidth().height(54.dp)
+        } else {
+            Modifier.padding(horizontal = 22.dp, vertical = 12.dp)
+        }
+        Box(modifier = boxModifier, contentAlignment = Alignment.Center) {
+            Text(text = text, color = TextMain, fontSize = fontSize, fontWeight = FontWeight.Medium)
         }
     }
 }

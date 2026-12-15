@@ -187,6 +187,17 @@ object PlayerEngine {
             playing = true,
             loading = false,
         )
+        // 同一目录下的同名 .lrc 作为本地歌词
+        scope.launch {
+            val sidecar = runCatching {
+                val base = file.path.substringBeforeLast('.', file.path)
+                val lrc = java.io.File("$base.lrc")
+                if (lrc.exists()) withContext(Dispatchers.IO) { Lrc.parse(lrc.readText()) } else emptyList()
+            }.getOrDefault(emptyList())
+            if (sidecar.isNotEmpty()) {
+                _state.value = _state.value.copy(lyrics = sidecar)
+            }
+        }
         val p = player()
         p.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))
         p.prepare()

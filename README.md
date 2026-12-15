@@ -185,3 +185,27 @@ app/src/main/java/com/efree/algertv/
 测试用了一个自造的 30 秒变频 WAV（推送到 `/sdcard/Music` 走 MediaStore）验证频谱，测完已删除。
 
 **顺带记录**：测这一版时内置音源 `music-api.gdstudio.xyz` 返回 **HTTP 521**（Cloudflare 源站不可用），榜单与在线播放当时都不可用，属上游临时故障，与本次改动无关。
+
+---
+
+## 1.5.0 进度条通栏 / 底部按键铺满 / 歌词右栏居中放大（2026-12-15）
+
+按"客厅三米外看"的视角把播放页再调了一版，三个改动都在 `ui/PlayerScreen.kt` 与 `ui/Components.kt`。
+
+**改动**
+
+- **进度条铺到右侧**：原来进度条嵌在左栏封面列里（最宽 340dp），现在移到两栏下方，`Row(fillMaxWidth)` 里「当前时间 + `weight(1f)` 的进度条 + 总时长」，进度条从左侧内边距一直拉到右边界，进度条高度 6dp→8dp。
+- **底部按键加宽铺满**：`ActionButton` 新增 `expand`（内容 `fillMaxWidth().height(54dp)`，文字居中）与 `fontSize` 两个参数，`expand=false` 时仍是原来的内容自适应宽度，不影响其它页面。播放页底栏改用 `fillMaxWidth()` + `spacedBy(14dp)`，每个按钮 `Modifier.weight(1f)`（暂停按钮 1.15f、±10s 0.85f），六个/七个按钮等宽铺满整条底栏，字号 15→17sp。
+- **歌词右栏居中放大**：歌词列改为 `horizontalAlignment = CenterHorizontally`，每行 `fillMaxWidth()` + `textAlign = Center`；当前行 20→26sp、其余 16→20sp；"歌词"小标题也居中。
+- 顺带补了个**本地同名 `.lrc` 伴生歌词**（`PlayerEngine.playLocal` 读同目录同名 `.lrc`），本地曲目也能看滚动歌词了。
+
+**真机实测（3A / Android 9 / 1280x720 抓图）**
+
+| 检查项 | 结果 |
+|---|---|
+| 进度条 | 时间 `00:04` 在最左、`00:45` 在最右，绿色进度从 48dp 内边距一直铺到右边界 |
+| 底栏 | 返回 / 上一首 / 暂停 / 下一首 / «10s / 10s» 等宽铺满，左右各留 40dp，焦点框正常 |
+| 歌词 | 右侧一栏水平居中，当前行绿色加粗 26sp，其余 20sp |
+| 频谱 | 依旧通栏，暂停后归零 |
+
+测试仍用自造的 45 秒变频 WAV + 同名 `.lrc` 走 `/sdcard/Music` 播放验证（内置音源此时仍是 HTTP 521），测完已从盒子删除并重扫。
