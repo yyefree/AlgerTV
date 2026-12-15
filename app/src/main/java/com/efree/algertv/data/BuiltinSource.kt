@@ -35,9 +35,21 @@ object BuiltinSource {
     /** 网易云官方榜单 id 是长期稳定的，直接内置 */
     val toplists: List<PlaylistItem> = listOf(
         PlaylistItem(19723756, "飙升榜", null, "每小时更新"),
-        PlaylistItem(3779629, "新歌榜", null, "每天更新"),
         PlaylistItem(3778678, "热歌榜", null, "每周更新"),
+        PlaylistItem(3779629, "新歌榜", null, "每天更新"),
         PlaylistItem(2884035, "原创榜", null, "每周更新"),
+        PlaylistItem(4395559, "华语金曲榜", null, "经典中文"),
+        PlaylistItem(991319590, "中文说唱榜", null, "每周更新"),
+        PlaylistItem(5059642708, "国风榜", null, "每周更新"),
+        PlaylistItem(745956260, "韩语榜", null, "每周更新"),
+        PlaylistItem(60131, "日本Oricon榜", null, "每周更新"),
+        PlaylistItem(2809513713, "欧美热歌榜", null, "每周更新"),
+        PlaylistItem(60198, "美国Billboard", null, "每周更新"),
+        PlaylistItem(180106, "UK排行榜", null, "每周更新"),
+        PlaylistItem(1978921795, "电音榜", null, "每周更新"),
+        PlaylistItem(10520166, "国电榜", null, "每周更新"),
+        PlaylistItem(71384707, "古典榜", null, "每周更新"),
+        PlaylistItem(71385702, "ACG榜", null, "每周更新"),
     ).distinctBy { it.id }
 
     /** 没配置自建 API 时，用这批词做一键搜索 */

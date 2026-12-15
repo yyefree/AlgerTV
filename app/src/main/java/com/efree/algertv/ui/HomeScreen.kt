@@ -104,7 +104,7 @@ fun HomeScreen(
                 }
                 }
                 item {
-                    SectionTitle("排行榜", subtitle = if (Api.isBuiltin) "内置榜单，点开即听" else "飙升、热歌、新歌")
+                    SectionTitle("排行榜", subtitle = if (Api.isBuiltin) "内置 ${toplists.size} 个榜单，点开即听" else "飙升、热歌、新歌")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         itemsIndexed(toplists) { _, item ->
                             CoverCard(

@@ -57,6 +57,7 @@ fun SearchScreen(
     var playlists by remember { mutableStateOf(emptyList<PlaylistItem>()) }
     var mvs by remember { mutableStateOf(emptyList<MvItem>()) }
     var hotWords by remember { mutableStateOf(emptyList<String>()) }
+    var charts by remember { mutableStateOf(emptyList<PlaylistItem>()) }
     val scope = rememberCoroutineScope()
     val firstFocus = remember { FocusRequester() }
     val keyboardFocus = remember { FocusRequester() }
@@ -101,6 +102,8 @@ fun SearchScreen(
         if (Settings.apiBase.isNotBlank()) {
             hotWords = runCatching { Api.hotSearch() }.getOrDefault(emptyList())
         }
+        // 榜单是内置的，不走网络也能列出来，点开再拉歌单
+        charts = runCatching { Api.toplist() }.getOrDefault(emptyList())
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 24.dp)) {
@@ -159,6 +162,33 @@ fun SearchScreen(
                     },
                     primary = tab == t,
                 )
+            }
+        }
+
+        if (charts.isNotEmpty() && songs.isEmpty() && playlists.isEmpty() && mvs.isEmpty() && !loading) {
+            Spacer(Modifier.height(20.dp))
+            SectionTitle("榜单", subtitle = "点开即听，共 ${charts.size} 个")
+            // 两行铺开，遥控器上下左右都能走到，不用横向翻
+            charts.chunked(8).forEach { row ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    row.forEach { c ->
+                        ActionButton(
+                            text = c.name,
+                            onClick = { onOpenPlaylist(c) },
+                            modifier = Modifier.weight(1f),
+                            expand = true,
+                            fontSize = 16.sp,
+                        )
+                    }
+                    // 最后一行不满 8 个时补空位，保持按钮等宽
+                    repeat(8 - row.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
             }
         }
 
