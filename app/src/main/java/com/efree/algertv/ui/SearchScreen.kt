@@ -1,5 +1,6 @@
 package com.efree.algertv.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +65,9 @@ fun SearchScreen(
     val firstFocus = remember { FocusRequester() }
     val keyboardFocus = remember { FocusRequester() }
     val searchBtnFocus = remember { FocusRequester() }
+
+    // 键盘开着时，返回键先收键盘（不再让外层把它当成退页面/退应用）
+    BackHandler(enabled = keyboardVisible) { keyboardVisible = false }
 
     // 键盘收起后焦点会丢，主动挪到「搜索」按钮，避免按键落到左侧导航上
     LaunchedEffect(keyboardVisible) {

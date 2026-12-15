@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.10.0-orange)
+![version](https://img.shields.io/badge/version-2.11.0-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -174,6 +174,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.11.0 | 搜索页返回键先收虚拟键盘，键盘收起后焦点落到「搜索」按钮
 | 2.10.0 | 本地音乐过滤短片段：1 分钟以内的语音录音/提示音不进歌单，页头显示隐藏条数
 | 2.9.1 | 老盒子补 TLS 1.3（内置 Conscrypt）：强制 1.3 的音源站也能用；换源改为优先网易云同款；搜索无果给明确提示
 | 2.9.0 | 内置音乐库可切（网易云/酷狗/QQ音乐/酷我/咪咕），跨库搜索自动换库 + 跨库换源兜底
