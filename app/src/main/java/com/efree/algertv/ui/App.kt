@@ -152,29 +152,19 @@ fun App() {
                 modifier = Modifier.padding(top = 22.dp, bottom = 14.dp),
             )
             // 随便听听：一键随机开播，不走页面切换。
-            // 尺寸/字号/留白与下面的导航键完全一致，只是永远不算「选中」。
+            // 图标与导航键同款单色字符、同字号、同留白，尺寸与外观和其它键完全一致。
             FocusTile(
                 onClick = { casualListen() },
                 modifier = Modifier.width(108.dp),
                 shape = RoundedCornerShape(12.dp),
                 background = androidx.compose.ui.graphics.Color.Transparent,
+                scaleOnFocus = false,
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = if (casualBusy) "…" else "🎲",
-                        color = if (casualBusy) TextDim else Accent,
-                        fontSize = 25.sp,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = if (casualBusy) "找歌中" else "随便听听",
-                        color = TextDim,
-                        fontSize = 15.sp,
-                    )
-                }
+                RailKeyContent(
+                    glyph = if (casualBusy) "…" else "⇄",
+                    label = if (casualBusy) "找歌中" else "随便听听",
+                    color = TextDim,
+                )
             }
             Rail.entries.forEach { rail ->
                 val selected = when (rail) {
@@ -202,15 +192,13 @@ fun App() {
                     background = if (selected) AccentDim else androidx.compose.ui.graphics.Color.Transparent,
                     // 选中项拿到焦点时保持绿色底，不换成灰色，选中/未选中观感和其它键一致
                     focusBackground = if (selected) AccentDim else SurfaceHi,
+                    scaleOnFocus = false,
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(rail.glyph, color = if (selected) TextMain else TextDim, fontSize = 25.sp)
-                        Spacer(Modifier.height(2.dp))
-                        Text(rail.label, color = if (selected) TextMain else TextDim, fontSize = 15.sp)
-                    }
+                    RailKeyContent(
+                        glyph = rail.glyph,
+                        label = rail.label,
+                        color = if (selected) TextMain else TextDim,
+                    )
                 }
             }
         }
@@ -293,3 +281,36 @@ fun App() {
 }
 
 private fun ColorSurface() = androidx.compose.ui.graphics.Color(0xFF0E1524)
+
+/**
+ * 侧栏按钮的统一内容：图标 + 文字。
+ * 图标固定占 30dp 高度并显式指定 lineHeight，避免「⇄」这类字符落到后备字体后
+ * 行高比「⌂ ⌕ ▤」高出一截，把不同按钮撑成不同高度。
+ */
+@Composable
+private fun RailKeyContent(glyph: String, label: String, color: androidx.compose.ui.graphics.Color) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = glyph,
+                color = color,
+                fontSize = 25.sp,
+                lineHeight = 25.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = color,
+            fontSize = 15.sp,
+            lineHeight = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+        )
+    }
+}

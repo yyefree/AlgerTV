@@ -58,11 +58,13 @@ fun FocusTile(
     background: Color = SurfaceBg,
     /** 获得焦点时的底色；导航类「选中」项可传自己的选中色，焦点移上来也不会把选中状态吃掉 */
     focusBackground: Color = SurfaceHi,
+    /** 焦点是否放大；侧栏这种整列等宽等高的按钮关掉它，尺寸才真的统一 */
+    scaleOnFocus: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) 1.03f else 1f, label = "tileScale")
+    val scale by animateFloatAsState(if (focused && scaleOnFocus) 1.03f else 1f, label = "tileScale")
     Box(
         modifier = modifier
             .scale(scale)
