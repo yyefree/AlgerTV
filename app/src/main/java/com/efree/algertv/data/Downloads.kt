@@ -29,7 +29,7 @@ object Downloads {
     suspend fun download(context: Context, song: Song, onProgress: (Int) -> Unit = {}): Result<DownloadRecord> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val url = Api.songUrl(song.id) ?: error("拿不到播放地址，无法下载")
+                val url = Api.songUrlFor(song) ?: error("拿不到播放地址，无法下载")
                 val safeName = (song.artist + " - " + song.name)
                     .replace(Regex("[\\\\/:*?\"<>|]"), "_")
                     .take(80)

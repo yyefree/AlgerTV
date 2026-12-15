@@ -249,7 +249,9 @@ fun SearchScreen(
                         }
                     }
 
-                    SearchTab.Songs -> LazyColumn(
+                    SearchTab.Songs -> if (songs.isEmpty() && query.isNotBlank()) {
+                        MessageBox("没搜到「$query」，换个关键词，或到设置里换个曲库", "去设置", onOpenSettings)
+                    } else LazyColumn(
                         contentPadding = PaddingValues(bottom = 40.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {

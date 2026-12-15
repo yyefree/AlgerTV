@@ -79,6 +79,17 @@ object Api {
         return null
     }
 
+    /** 知道歌名和歌手时优先用这个：本库没版权会自动去酷狗换源 */
+    suspend fun songUrlFor(song: Song): String? {
+        if (!isBuiltin) return songUrl(song.id)
+        val primary = runCatching { BuiltinSource.resolveUrl(song) }.getOrNull()
+        if (!primary.isNullOrBlank()) return primary
+        if (Settings.apiBase.isNotBlank()) {
+            return runCatching { CustomApi.songUrl(song.id) }.getOrNull()
+        }
+        return null
+    }
+
     suspend fun lyric(id: Long): Pair<String, String> {
         val primary = if (isBuiltin) {
             runCatching { BuiltinSource.lyric(id) }.getOrDefault("" to "")

@@ -177,7 +177,7 @@ object VoiceCommands {
     /** 音源偶尔 429/超时返回空，稍等重试两次再放弃 */
     private suspend fun resolveUrl(song: Song): String? {
         repeat(3) { i ->
-            val url = runCatching { Api.songUrl(song.id) }.getOrNull()
+            val url = runCatching { Api.songUrlFor(song) }.getOrNull()
             if (!url.isNullOrBlank()) return url
             Log.w(TAG, "url miss ${song.id} try=${i + 1}")
             kotlinx.coroutines.delay(1200L + i * 800L)

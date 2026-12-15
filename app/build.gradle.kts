@@ -13,8 +13,8 @@ android {
         applicationId = "com.efree.algertv"
         minSdk = 23
         targetSdk = 34
-        versionCode = 24
-        versionName = "2.8.0"
+        versionCode = 26
+        versionName = "2.9.1"
     }
 
     buildTypes {
@@ -40,6 +40,13 @@ android {
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
     }
+
+    defaultConfig {
+        ndk {
+            // 电视盒子只有 ARM，去掉 x86 的 so 省体积
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
+    }
 }
 
 dependencies {
@@ -60,5 +67,7 @@ dependencies {
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // 老系统（Android 9）只到 TLS 1.2，而部分音源站点强制 TLS 1.3，自带上 TLS 栈补上
+    implementation("org.conscrypt:conscrypt-android:2.5.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 }

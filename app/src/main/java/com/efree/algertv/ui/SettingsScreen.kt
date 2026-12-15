@@ -40,6 +40,7 @@ fun SettingsScreen() {
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     var mode by remember { mutableStateOf(Settings.sourceMode) }
+    var musicSource by remember { mutableStateOf(Settings.musicSource) }
     val firstFocus = remember { FocusRequester() }
     val scrollState = androidx.compose.foundation.rememberScrollState()
     val versionName = remember {
@@ -98,6 +99,36 @@ fun SettingsScreen() {
             color = TextDim,
             fontSize = 14.sp,
         )
+
+        if (mode == "builtin" && Settings.apiBase.isBlank()) {
+            Spacer(Modifier.height(16.dp))
+            Text("内置音乐库（换库可以躲开单库没版权的歌）", color = TextDim, fontSize = 16.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                com.efree.algertv.data.BuiltinSource.sources.forEachIndexed { index, src ->
+                    if (index > 0) Spacer(Modifier.width(10.dp))
+                    ActionButton(src.label, {
+                        Settings.musicSource = src.id
+                        musicSource = src.id
+                        result = "已切到${src.label}，重新搜索即可"
+                    }, primary = musicSource == src.id)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "当前曲库：${com.efree.algertv.data.BuiltinSource.currentSource().label}" +
+                    "（榜单固定走网易云；别的库的歌播放时会自动换成网易云同款）",
+                color = Accent,
+                fontSize = 15.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "实测 2026-12：网易云可搜可播；酷狗能搜到但取流接口已废；QQ音乐/酷我/咪咕 主接口已停用。" +
+                    "所以选它们的意义是「曲库更全、照样能唱」，播放自动换源。",
+                color = TextDim,
+                fontSize = 14.sp,
+            )
+        }
 
         Spacer(Modifier.height(22.dp))
         Text("音乐 API 服务地址（自建服务模式用）", color = TextDim, fontSize = 16.sp)

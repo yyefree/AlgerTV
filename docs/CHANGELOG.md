@@ -586,3 +586,39 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
 - 错误文案也跟着改了：全挂时提示「音源繁忙（HTTP 503），已自动重试 4 次，稍后再点一次」，不再是干巴巴的「内置音源返回 503」。
 - 真机验证：点「随便听听」→ 拿到《戒烟日记》→ 15 秒内出声，进度 01:36/04:28、歌词滚动、48 根频谱逐根起伏。
 - 版本 vc24 / 2.8.0。
+## 2.9.0 多曲库选择 + 跨库换源（2026-12-15）
+
+皇上要求「添加更多可用的音源」。
+
+- **先把各家的老底摸清**（2026-12-15 深夜实测，全部用 App 同款 UA 打）：
+  - `music-api.gdstudio.xyz`（主接口）：`source=netease` 正常；`kugou / tencent / kuwo / migu` **一律 HTTP 400**，多库参数已停用。
+  - `api.i-meto.com`（Meting 备用实例）：`net ease`、`kugou` 搜索正常；`tencent` 返回 `[]`、`kuwo` 返回 `id=undefined` 的坏数据、`migu` 返回 400。
+  - 其它公开 Meting 实例：`api.injahow.cn` 对 search 一律回 `{"error":"unknown type"}`；`api.cenguigui.cn` 直接 404。
+- **设置页新增「内置音乐库」一排切换键**：网易云 / 酷狗 / QQ音乐 / 酷我 / 咪咕，写入 `Settings.musicSource`（默认 `netease`）。搜索按当前库走 `source=<库>`，失败再走备用实例同库 `server=<库>`。
+- **每首歌记住自己属于哪个库**（`idSource`），取流不串库；榜单固定走网易云（16 个榜都是网易云 id）。
+- **跨库换源兜底** `resolveUrl()`：本库拿不到可播地址时，拿「歌名 + 歌手」再搜一次换源。
+- 版本 vc25 / 2.9.0。
+
+## 2.9.1 老盒子 TLS 1.3 + 曲库真相（2026-12-15）
+
+2.9.0 装上盒子后，选酷狗搜 `power` 搜不出任何结果，页面只剩榜单。抓日志一路挖到根上：
+
+- **主因不是代码，是 TLS 版本**。日志里 `SSLHandshakeException: Handshake failed`，堆栈里挖出真因：`TLSV1_ALERT_PROTOCOL_VERSION`（`error:1000042e`）。
+  - `openssl s_client -tls1_2` 对 `api.i-meto.com` 直接回 `alert 70`，对 `music-api.gdstudio.xyz` 正常协商出 `ECDHE-ECDSA-CHACHA20-POLY1305` → **i-meto 在 Cloudflare 上设了「最低 TLS 1.3」**。
+  - 盒子是 Android 9，系统 BoringSSL 最高只到 TLS 1.2（TLS 1.3 是 Android 10 才有），所以这个站老盒子上永远握手失败。同一台盒子 GD 能通，是它允许 TLS 1.2。
+- **修法：自带 TLS 栈**。引入 `org.conscrypt:conscrypt-android:2.5.2`，`SDK_INT < 29` 时把 Conscrypt provider 插到第一位并给 OkHttp 挂上它的 `SSLSocketFactory`；失败自动退回系统栈。启动日志实测出现 `已启用 Conscrypt TLS 栈，协议上限 TLS 1.3`，酷狗曲库立刻能搜出 30 条结果。同时 `abiFilters` 只保留 `armeabi-v7a / arm64-v8a`，包体 14.2MB。
+- **顺带查清「为什么搜到也唱不了」**：
+  - `api.i-meto.com` 的 `type=url`（含网易云）现在**一律 404**，搜索只剩元数据；
+  - 酷狗官方 `m.kugou.com/app/i/getSongInfo.php` 的 `url` 字段基本为空，`trackercdn` 回 `The Resource Needs to be Paid`；
+  - 网易云 `song/media/outer/url` 返回的是 107KB 的 HTML 页面，早废了。
+  - **结论：2026-12 能出声的公共音源只剩 GD 的网易云。**
+- **因此把策略改成「能搜到就尽量能唱」**：
+  - 备用实例返回的直链不再当播放地址缓存（那批链接全是 404）；
+  - `resolveUrl()` 首选换到网易云（拿歌名+歌手去 `searchPrimary(..., "netease")` 找同款再取流），酷狗那套 404 逻辑降为最后兜底；
+  - 搜索全库都失败时不再静默空白，直接抛错给界面提示。
+- **搜索页体验**：搜索词非空但没结果时，显示「没搜到「xxx」，换个关键词，或到设置里换个曲库」，不再默默把榜单铺上来。
+- **搜索自动换库**：先搜用户选的库，空了/接口不通就依次换到其它库，别让页面空着；换库命中写进日志（`AlgerTVSrc`）。
+- **设置页文案按事实重写**：标明「网易云可搜可播；酷狗能搜到但取流接口已废；QQ音乐/酷我/咪咕 主接口已停用」，并说明选它们的意义是曲库更全、播放自动换源。
+- 诊断用的 `AlgerTVSrc` 日志保留（失败请求、重试次数、换源结果都打），下次再出问题直接 `logcat -s AlgerTVSrc`。
+- 版本 vc26 / 2.9.1，真机（CM311-1A / Android 9）验证：安装成功、首页正常、无兼容性弹窗、设置页曲库键与说明文案无遮挡、酷狗搜索返回 30 条。
+- 遗留：GD 当晚多次整站 521，取流验证受影响；跨库换源「网易云同款」只在这条链路上做了日志与逻辑验证，等 GD 恢复后再复测出声。

@@ -198,7 +198,7 @@ object PlayerEngine {
                 // 不掐断的话切歌会长时间停在「解析中…」（超时按取流失败处理）
                 val url = readyUrl ?: runCatching {
                     withTimeoutOrNull(URL_TIMEOUT_MS) {
-                        withContext(Dispatchers.IO) { Api.songUrl(song.id) }
+                        withContext(Dispatchers.IO) { Api.songUrlFor(song) }
                     }
                 }.getOrNull()
                 // 期间又被点了别的歌，这次的结果直接丢掉，别覆盖新状态

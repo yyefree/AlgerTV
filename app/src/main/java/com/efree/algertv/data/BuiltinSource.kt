@@ -1,5 +1,6 @@
 package com.efree.algertv.data
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -33,11 +34,36 @@ import kotlin.random.Random
 object BuiltinSource {
     const val BASE = "https://music-api.gdstudio.xyz/api.php"
     private const val METING = "https://api.i-meto.com/meting/api"
-    private const val UA = "AlgerTV/2.8"
+    private const val UA = "AlgerTV/2.9"
     private const val MAX_TRY = 4
+    private const val TAG = "AlgerTVSrc"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /**
+     * 自带一套 Conscrypt TLS 栈。
+     * 盒子是 Android 9，系统 BoringSSL 最高只到 TLS 1.2；而部分音源站点（如 api.i-meto.com）
+     * 在 Cloudflare 上设了「最低 TLS 1.3」，握手会被回 alert 70（protocol version）。
+     * 装上 Conscrypt 后能直接谈 TLS 1.3，老盒子也能连。失败就退回系统默认栈。
+     */
+    private val tls: Pair<javax.net.ssl.SSLSocketFactory, javax.net.ssl.X509TrustManager>? = runCatching {
+        if (android.os.Build.VERSION.SDK_INT >= 29) return@runCatching null // 新系统自带 TLS 1.3
+        val provider = org.conscrypt.Conscrypt.newProvider()
+        java.security.Security.insertProviderAt(provider, 1)
+        val tmFactory = javax.net.ssl.TrustManagerFactory
+            .getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm())
+        tmFactory.init(null as java.security.KeyStore?)
+        val tm = tmFactory.trustManagers.filterIsInstance<javax.net.ssl.X509TrustManager>().first()
+        val ctx = javax.net.ssl.SSLContext.getInstance("TLS", provider)
+        ctx.init(null, arrayOf<javax.net.ssl.TrustManager>(tm), null)
+        Log.i(TAG, "已启用 Conscrypt TLS 栈，协议上限 TLS 1.3")
+        ctx.socketFactory to tm
+    }.onFailure { Log.w(TAG, "Conscrypt 启用失败，退回系统 TLS 栈: ${it.message}") }.getOrNull()
+
     private val client = OkHttpClient.Builder()
+        .apply {
+            tls?.let { (factory, tm) -> sslSocketFactory(factory, tm) }
+        }
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(35, TimeUnit.SECONDS)
@@ -85,6 +111,23 @@ object BuiltinSource {
         "周杰伦", "林俊杰", "华语流行", "粤语经典", "轻音乐", "纯音乐", "摇滚", "民谣", "钢琴", "老歌",
     )
 
+    /** 一个可选音乐库：主接口按 [id] 传 source，备用实例按 [meting] 传 server */
+    data class MusicSource(val id: String, val label: String, val meting: String?)
+
+    val sources: List<MusicSource> = listOf(
+        MusicSource("netease", "网易云", "netease"),
+        MusicSource("kugou", "酷狗", "kugou"),
+        MusicSource("tencent", "QQ音乐", "tencent"),
+        MusicSource("kuwo", "酷我", "kuwo"),
+        MusicSource("migu", "咪咕", "migu"),
+    )
+
+    fun currentSource(): MusicSource =
+        sources.firstOrNull { it.id == Settings.musicSource } ?: sources.first()
+
+    /** 这首歌搜出来时属于哪个库，取流时不至于串库 */
+    private val idSource = ConcurrentHashMap<Long, String>()
+
     // ---------------------------------------------------------------- 传输层
 
     /**
@@ -111,11 +154,14 @@ object BuiltinSource {
                     }
                 }
             } catch (e: Api.ApiException) {
+                Log.w(TAG, "GET $url 被拒绝: ${e.message}")
                 throw e
             } catch (e: java.net.SocketTimeoutException) {
                 lastError = "网络超时"
+                Log.w(TAG, "GET $url 第 $attempt 次超时")
             } catch (e: java.io.IOException) {
                 lastError = "网络异常（${e.message ?: "连接失败"}）"
+                Log.w(TAG, "GET $url 第 $attempt 次失败: ${e.javaClass.simpleName}: ${e.message}", e)
             }
             if (attempt < MAX_TRY) delay((250L shl (attempt - 1)) + Random.nextLong(0, 160))
         }
@@ -159,21 +205,28 @@ object BuiltinSource {
         )
     }
 
-    private val idInUrl = Regex("[?&]id=(\\d+)")
+    private val idInUrl = Regex("[?&]id=([^&]+)")
+    private val serverInUrl = Regex("[?&]server=([a-z]+)")
 
-    /** 备用实例的一条记录：标题/歌手/封面/直链/歌词地址都在里面，顺手入库 */
+    /**
+     * 备用实例的一条记录：只取标题/歌手/封面（歌词、直链那两个接口 2026-12 起全线 404，
+     * 拿到的链接点开就是 404，播不了，所以不再当播放地址缓存）。
+     * 酷狗这类库的 id 是十六进制哈希，塞不进 Long，就按哈希合成一个 90 亿以上的稳定数字当 id；
+     * 真正播放时统一由 [resolveUrl] 拿「歌名 + 歌手」回网易云找同款。
+     */
     private fun JsonObject.metingSongOf(): Song? {
         val url = str("url")
         val lrc = str("lrc")
-        val id = idInUrl.find(url)?.groupValues?.get(1)?.toLongOrNull()
-            ?: idInUrl.find(lrc)?.groupValues?.get(1)?.toLongOrNull()
+        val raw = idInUrl.find(url)?.groupValues?.get(1)?.takeIf { it != "undefined" }
+            ?: idInUrl.find(lrc)?.groupValues?.get(1)?.takeIf { it != "undefined" }
             ?: return null
-        putUrl(id, url)
-        putLrc(id, lrc)
+        val id = raw.toLongOrNull() ?: (9_000_000_000L + (raw.hashCode().toLong() and 0x3FFFFFFFL))
+        val server = serverInUrl.find(url)?.groupValues?.get(1)
+        if (server != null) idSource[id] = server
         return Song(
             id = id,
-            name = str("title").ifBlank { "未知歌曲" },
-            artist = str("author").ifBlank { "未知歌手" },
+            name = str("title").ifBlank { str("name").ifBlank { "未知歌曲" } },
+            artist = str("author").ifBlank { str("artist").ifBlank { "未知歌手" } },
             album = "",
             cover = str("pic").takeIf { it.isNotBlank() },
             durationMs = 0,
@@ -192,17 +245,46 @@ object BuiltinSource {
 
     suspend fun searchSongs(keywords: String, limit: Int = 40): List<Song> {
         val count = limit.coerceIn(1, 50)
-        val hit = runCatching { searchPrimary(keywords, count) }.getOrNull()
-        if (!hit.isNullOrEmpty()) return hit
-        // 主接口整片失败才走备用实例，别让一次搜索变成两次失败
-        return runCatching { searchMeting(keywords, count) }.getOrDefault(emptyList())
+        val want = currentSource()
+        // 先搜用户选的库，搜不到/接口不通就依次换到已知可用的库，别让页面空着
+        val order = (listOf(want) + sources.filter { it.id != want.id }).distinctBy { it.id }
+        var anyOk = false
+        var lastError: String? = null
+        for (src in order) {
+            val hit = runCatching { searchPrimary(keywords, count, src.id) }
+                .onFailure {
+                    lastError = it.message
+                    Log.w(TAG, "主接口 ${src.id} 搜索「$keywords」失败: ${it.message}")
+                }
+                .getOrNull()
+            if (!hit.isNullOrEmpty()) {
+                if (src.id != want.id) Log.i(TAG, "「$keywords」改由 ${src.id} 曲库命中")
+                return hit
+            }
+            if (hit != null) anyOk = true
+            val server = src.meting ?: continue
+            val alt = runCatching { searchMeting(keywords, count, server) }
+                .onFailure {
+                    lastError = it.message
+                    Log.w(TAG, "备用 $server 搜索「$keywords」失败: ${it.message}")
+                }
+                .getOrNull()
+            if (!alt.isNullOrEmpty()) {
+                if (src.id != want.id) Log.i(TAG, "「$keywords」改由 $server 备用实例命中")
+                return alt
+            }
+            if (alt != null) anyOk = true
+        }
+        // 有库正常应答但都没结果 → 交空列表给界面提示「没搜到」；全部报错 → 抛出原因
+        if (anyOk) return emptyList()
+        throw Api.ApiException(lastError ?: "所有曲库搜索「$keywords」都失败了")
     }
 
-    private suspend fun searchPrimary(keywords: String, count: Int): List<Song> {
+    private suspend fun searchPrimary(keywords: String, count: Int, sourceId: String): List<Song> {
         val root = gd(
             mapOf(
                 "types" to "search",
-                "source" to "netease",
+                "source" to sourceId,
                 "name" to keywords,
                 "count" to count.toString(),
                 "pages" to "1",
@@ -211,15 +293,17 @@ object BuiltinSource {
         val rows = arr(root).mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val artists = arr(o["artist"]).mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-            Song(
+            val song = Song(
                 id = o.str("id").toLongOrNull() ?: 0L,
                 name = o.str("name"),
                 artist = artists.joinToString(" / ").ifBlank { "未知歌手" },
                 album = o.str("album"),
                 cover = null,
                 durationMs = 0,
-            ) to o.str("pic_id")
-        }
+            )
+            if (song.id > 0) idSource[song.id] = sourceId
+            song to o.str("pic_id")
+        }.filter { it.first.id > 0 }
         if (rows.isEmpty()) return emptyList()
         // 只给前 3 首补封面：老盒子并发 TLS 握手慢，减少同时连接数
         val covers = coroutineScope {
@@ -229,11 +313,10 @@ object BuiltinSource {
             }.awaitAll()
         }
         return rows.mapIndexed { index, pair -> pair.first.copy(cover = covers.getOrNull(index)) }
-            .filter { it.id > 0 }
     }
 
-    private suspend fun searchMeting(keywords: String, count: Int): List<Song> {
-        val root = meting("server=netease&type=search&id=${enc(keywords)}")
+    private suspend fun searchMeting(keywords: String, count: Int, server: String): List<Song> {
+        val root = meting("server=$server&type=search&id=${enc(keywords)}")
         return arr(root).mapNotNull { (it as? JsonObject)?.metingSongOf() }.take(count)
     }
 
@@ -262,6 +345,7 @@ object BuiltinSource {
         )
         val tracks = arr(pl["tracks"]).mapNotNull { (it as? JsonObject)?.songOf() }
             .filter { it.id > 0 }
+        tracks.forEach { idSource[it.id] = "netease" }
         return item to tracks
     }
 
@@ -274,9 +358,10 @@ object BuiltinSource {
 
     suspend fun songUrl(id: Long): String? {
         urlCache[id]?.takeIf { it.isNotBlank() }?.let { return it }
+        val src = idSource[id] ?: return null
         for (br in listOf("320", "192", "128")) {
             val root = runCatching {
-                gd(mapOf("types" to "url", "source" to "netease", "id" to id.toString(), "br" to br))
+                gd(mapOf("types" to "url", "source" to src, "id" to id.toString(), "br" to br))
             }.getOrNull() as? JsonObject ?: continue
             val url = root.str("url")
             if (url.isNotBlank()) {
@@ -287,9 +372,35 @@ object BuiltinSource {
         return null
     }
 
+    /**
+     * 换源兜底：本库拿不到可播地址（没版权 / 该库取流接口已废）时，
+     * 拿「歌名 + 歌手」回网易云搜同款——2026-12 实测只有网易云这条取流接口能出声。
+     * 酷狗/QQ/酷我/咪咕 现在只剩“能搜到”，播放一律走这里换成网易云的同名曲。
+     */
+    suspend fun resolveUrl(song: Song): String? {
+        songUrl(song.id)?.let { return it }
+        val artist = song.artist.substringBefore(" / ").substringBefore("/").trim()
+        val keyword = listOf(song.name, artist).filter { it.isNotBlank() }.joinToString(" ")
+        if (keyword.isBlank()) return null
+        val alt = runCatching { searchPrimary(keyword, 3, "netease") }.getOrDefault(emptyList())
+        for (cand in alt) {
+            songUrl(cand.id)?.let {
+                Log.i(TAG, "「${song.name}」换源到网易云 id=${cand.id}")
+                return it
+            }
+        }
+        // 兜底再试备用实例（目前多半 404，留着以防对面恢复）
+        val fallback = runCatching { searchMeting(keyword, 3, "kugou") }.getOrDefault(emptyList())
+        for (cand in fallback) {
+            urlCache[cand.id]?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return null
+    }
+
     suspend fun lyric(id: Long): Pair<String, String> {
+        val src = idSource[id] ?: "netease"
         runCatching {
-            val root = gd(mapOf("types" to "lyric", "source" to "netease", "id" to id.toString()))
+            val root = gd(mapOf("types" to "lyric", "source" to src, "id" to id.toString()))
                 as? JsonObject ?: return@runCatching "" to ""
             root.str("lyric") to root.str("tlyric")
         }.getOrNull()?.let { (lyric, trans) ->

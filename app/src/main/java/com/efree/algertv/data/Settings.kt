@@ -12,6 +12,7 @@ object Settings {
     private const val KEY_SOURCE = "audio_source"
     private const val KEY_DOWNLOADS = "downloads_json"
     private const val KEY_PLAY_MODE = "play_mode"
+    private const val KEY_MUSIC_SOURCE = "music_source"
 
     private lateinit var sp: SharedPreferences
 
@@ -47,5 +48,12 @@ object Settings {
         get() = sp.getString(KEY_PLAY_MODE, "LOOP") ?: "LOOP"
         set(value) {
             sp.edit().putString(KEY_PLAY_MODE, value).apply()
+        }
+
+    /** 内置音源用哪个音乐库：netease / kugou / tencent / kuwo / migu */
+    var musicSource: String
+        get() = sp.getString(KEY_MUSIC_SOURCE, "netease") ?: "netease"
+        set(value) {
+            sp.edit().putString(KEY_MUSIC_SOURCE, value).apply()
         }
 }
