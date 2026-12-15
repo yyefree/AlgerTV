@@ -36,6 +36,7 @@ fun LocalScreen(onOpenPlayer: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tracks by remember { mutableStateOf(emptyList<LocalTrack>()) }
+    var hiddenShort by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var hint by remember { mutableStateOf<String?>(null) }
     val firstFocus = remember { FocusRequester() }
@@ -45,7 +46,9 @@ fun LocalScreen(onOpenPlayer: () -> Unit) {
     fun reload() {
         scope.launch {
             loading = true
-            tracks = LocalMusic.scan(context)
+            val result = LocalMusic.scanDetailed(context)
+            tracks = result.tracks
+            hiddenShort = result.hiddenShort
             loading = false
             if (tracks.isEmpty()) hint = "没扫到本地音乐：插 U 盘/移动硬盘后点「重新扫描」，或先下载几首"
         }
@@ -58,6 +61,10 @@ fun LocalScreen(onOpenPlayer: () -> Unit) {
             Text("本地音乐", color = TextMain, fontSize = 32.sp)
             Spacer(Modifier.width(18.dp))
             Text("共 ${tracks.size} 首", color = TextDim, fontSize = 16.sp)
+            if (hiddenShort > 0) {
+                Spacer(Modifier.width(12.dp))
+                Text("已隐藏 ${hiddenShort} 段短音频", color = TextDim, fontSize = 14.sp)
+            }
             Spacer(Modifier.width(20.dp))
             ActionButton("重新扫描", { hint = null; reload() }, modifier = Modifier.focusRequester(firstFocus), primary = true)
         }
@@ -65,6 +72,12 @@ fun LocalScreen(onOpenPlayer: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Text(it, color = TextDim, fontSize = 15.sp)
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "扫描手机/盒子和 U 盘的媒体库；1 分钟以内的语音录音、提示音不算歌曲，已自动隐藏",
+            color = TextDim,
+            fontSize = 14.sp,
+        )
         Spacer(Modifier.height(14.dp))
         if (loading) {
             LoadingBox("扫描存储…")

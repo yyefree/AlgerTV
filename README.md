@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.9.1-orange)
+![version](https://img.shields.io/badge/version-2.10.0-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -33,7 +33,7 @@
 | 播放页 | 封面、滚动歌词（含翻译对轴、当前行高亮居中）、通栏**实时频谱**（FFT 48 柱逐柱分色）、进度条铺满、十键控制条（模式 + 播放控制），支持边播边下载 |
 | 播放模式 | 顺序 / 循环 / 随机，选择持久化，随机换歌避开当前曲 |
 | 歌单详情 | 封面、曲目数、播放量，一键播放全部或单曲 |
-| 本地音乐 | MediaStore 扫描（盒内存储 / U 盘 / 移动硬盘），同目录同名 `.lrc` 自动挂歌词 |
+| 本地音乐 | MediaStore 扫描（盒内存储 / U 盘 / 移动硬盘），同目录同名 `.lrc` 自动挂歌词；1 分钟以内的语音录音片段自动隐藏 |
 | 下载 | 下载到应用私有目录，已下载列表可播放、可删除 |
 | MV | 搜索结果里的 MV 直接播放（需自建音源） |
 | 语音点播 | 广播 / Activity 拉起即点歌、点 MV、控播放；借小智语音链路说完就放 |
@@ -174,6 +174,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.10.0 | 本地音乐过滤短片段：1 分钟以内的语音录音/提示音不进歌单，页头显示隐藏条数
 | 2.9.1 | 老盒子补 TLS 1.3（内置 Conscrypt）：强制 1.3 的音源站也能用；换源改为优先网易云同款；搜索无果给明确提示
 | 2.9.0 | 内置音乐库可切（网易云/酷狗/QQ音乐/酷我/咪咕），跨库搜索自动换库 + 跨库换源兜底
 | 2.8.0 | 内置音源容错：4 次重试 + Meting 备用实例，503 不再一轮就死
