@@ -102,14 +102,14 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
             }
         }
 
-        // 播放模式：随机 / 顺序 / 循环
+        // 播放模式：顺序 / 循环 / 随机，三颗等宽铺满一行
         val playMode by PlayerEngine.playMode.collectAsState()
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 40.dp, end = 40.dp, bottom = 88.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                .padding(start = 40.dp, end = 40.dp, bottom = 90.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayMode.entries.forEachIndexed { i, m ->
@@ -118,13 +118,15 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
                     text = if (active) "${m.glyph} ${m.label} ✓" else "${m.glyph} ${m.label}",
                     onClick = { PlayerEngine.setPlayMode(m) },
                     modifier = Modifier
+                        .weight(1f)
                         .then(if (i == 0) Modifier.focusRequester(modeFocus) else Modifier)
                         .focusProperties {
                             down = firstFocus
                             up = FocusRequester.Cancel
                         },
                     primary = active,
-                    fontSize = 15.sp,
+                    expand = true,
+                    fontSize = 17.sp,
                 )
             }
         }
