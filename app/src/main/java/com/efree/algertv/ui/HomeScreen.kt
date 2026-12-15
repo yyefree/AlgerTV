@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import com.efree.algertv.data.Settings
 fun HomeScreen(
     onOpenPlaylist: (PlaylistItem) -> Unit,
     onOpenSettings: () -> Unit,
+    overlayOpen: Boolean = false,
 ) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -52,9 +54,13 @@ fun HomeScreen(
         loading = false
     }
 
-    LaunchedEffect(loading) {
-        if (!loading && error == null && recommend.isNotEmpty()) {
+    // 内置音源没有「每日推荐」，原来的条件会让首屏永远拿不到焦点（遥控器按了没反应）
+    val kick by com.efree.algertv.UiFocus.signal.collectAsState()
+    LaunchedEffect(kick, overlayOpen) {
+        if (overlayOpen) return@LaunchedEffect
+        repeat(3) {
             runCatching { firstFocus.requestFocus() }
+            kotlinx.coroutines.delay(400)
         }
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,14 +53,20 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
     var downloadHint by remember { mutableStateOf<String?>(null) }
     var downloading by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
+    val sessionId by PlayerEngine.audioSessionId.collectAsState()
 
-    LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+    LaunchedEffect(Unit) {
+        repeat(4) {
+            runCatching { firstFocus.requestFocus() }
+            kotlinx.coroutines.delay(150)
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         when {
             state.loading -> LoadingBox("解析中…")
             state.videoUrl != null -> VideoSurface(state)
-            state.song != null -> AudioSurface(state)
+            state.song != null -> AudioSurface(state, sessionId)
             else -> MessageBox("还没有在播放的内容")
         }
 
@@ -130,7 +137,7 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
 }
 
 @Composable
-private fun AudioSurface(state: PlayState) {
+private fun AudioSurface(state: PlayState, sessionId: Int) {
     val song = state.song ?: return
     Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 48.dp, bottom = 110.dp)) {
         Column(Modifier.width(360.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -180,7 +187,7 @@ private fun AudioSurface(state: PlayState) {
             Text("歌词", color = TextDim, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
             if (state.lyrics.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text("暂无歌词", color = TextDim, fontSize = 16.sp)
                 }
             } else {
@@ -191,7 +198,7 @@ private fun AudioSurface(state: PlayState) {
                         listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
                     }
                 }
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                     itemsIndexed(state.lyrics) { i, line ->
                         val active = i == currentIndex
                         Text(
@@ -204,6 +211,12 @@ private fun AudioSurface(state: PlayState) {
                     }
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            SpectrumBars(
+                sessionId = sessionId,
+                playing = state.playing,
+                modifier = Modifier.fillMaxWidth().height(84.dp),
+            )
         }
     }
 }

@@ -49,7 +49,14 @@ fun PlaylistScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val firstFocus = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+    // 「播放全部」按钮要等歌曲加载完才出现，加载完再抢焦点，否则焦点会被左侧导航吃掉
+    LaunchedEffect(songs.isNotEmpty()) {
+        if (!songs.isNotEmpty()) return@LaunchedEffect
+        repeat(4) {
+            runCatching { firstFocus.requestFocus() }
+            kotlinx.coroutines.delay(150)
+        }
+    }
 
     LaunchedEffect(playlist.id) {
         loading = true

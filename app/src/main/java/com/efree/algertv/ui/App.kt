@@ -144,6 +144,7 @@ fun App() {
                     is Dest.Home -> HomeScreen(
                         onOpenPlaylist = { openPlaylist(it) },
                         onOpenSettings = { go(Dest.Settings) },
+                        overlayOpen = showPlayer,
                     )
 
                     is Dest.Search -> SearchScreen(

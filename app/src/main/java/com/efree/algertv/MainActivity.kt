@@ -14,10 +14,24 @@ import com.efree.algertv.player.PlayerEngine
 import com.efree.algertv.ui.AlgerTvTheme
 import com.efree.algertv.ui.App
 
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** 窗口拿到焦点时给 UI 发个信号，让当前页重新抢一次焦点 */
+object UiFocus {
+    val signal = MutableStateFlow(0)
+    fun kick() {
+        signal.value += 1
+    }
+}
+
 class MainActivity : ComponentActivity() {
 
     private val audioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         // 用户拒绝也能用在线播放，只是扫不到本地音乐
+    }
+
+    private val recordPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // 拒绝只是没有频谱，播放不受影响
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,10 +39,17 @@ class MainActivity : ComponentActivity() {
         Settings.init(this)
         PlayerEngine.init(this)
         askAudioPermission()
+        askRecordPermission()
         setContent {
             AlgerTvTheme {
                 App()
             }
+        }
+    }
+
+    private fun askRecordPermission() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            recordPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -41,6 +62,12 @@ class MainActivity : ComponentActivity() {
         if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
             audioPermission.launch(permission)
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 冷启动时 Compose 可能比窗口更早准备好，焦点会丢；每次拿到窗口焦点就重新点一次
+        if (hasFocus) UiFocus.kick()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

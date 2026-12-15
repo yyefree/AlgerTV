@@ -42,6 +42,10 @@ object PlayerEngine {
     private val _state = MutableStateFlow(PlayState())
     val state: StateFlow<PlayState> = _state
 
+    /** ExoPlayer 的 audio session，频谱用 */
+    private val _audioSessionId = MutableStateFlow(0)
+    val audioSessionId: StateFlow<Int> = _audioSessionId
+
     var queue: List<Song> = emptyList()
         private set
     var index: Int = -1
@@ -78,6 +82,10 @@ object PlayerEngine {
                         error = "播放失败：${error.errorCodeName}",
                     )
                 }
+
+                override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                    _audioSessionId.value = audioSessionId
+                }
             })
         }
         exo = p
@@ -98,6 +106,11 @@ object PlayerEngine {
                     val dur = p.duration.let { if (it > 0) it else s.song?.durationMs ?: 0L }
                     if (pos != s.positionMs || dur != s.durationMs) {
                         _state.value = s.copy(positionMs = pos, durationMs = dur)
+                    }
+                    // 部分老固件不会回调 onAudioSessionIdChanged，这里主动兜底拉取
+                    runCatching {
+                        val sid = p.audioSessionId
+                        if (sid != 0 && sid != _audioSessionId.value) _audioSessionId.value = sid
                     }
                 }
                 delay(400)
