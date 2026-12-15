@@ -102,14 +102,14 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
             }
         }
 
-        // 播放模式：顺序 / 循环 / 随机，三颗等宽铺满一行
+        // 播放模式与播放控制合并到同一行（10 颗等宽按钮）
         val playMode by PlayerEngine.playMode.collectAsState()
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 40.dp, end = 40.dp, bottom = 90.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(start = 26.dp, end = 26.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayMode.entries.forEachIndexed { i, m ->
@@ -126,35 +126,31 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
                         },
                     primary = active,
                     expand = true,
-                    fontSize = 17.sp,
+                    fontSize = 14.sp,
                 )
             }
-        }
-
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 22.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // 上键统一交给播放模式那一行，避免焦点跑回被盖住的左侧导航
-            val upToModes = Modifier.focusProperties { up = modeFocus }
-            ActionButton("← 返回", onBack, modifier = Modifier.weight(1f).focusRequester(firstFocus).then(upToModes), expand = true, fontSize = 17.sp)
-            ActionButton("⏮ 上一首", { PlayerEngine.prev() }, modifier = Modifier.weight(1f).then(upToModes), expand = true, fontSize = 17.sp)
+            Box(
+                Modifier
+                    .width(1.dp)
+                    .height(34.dp)
+                    .background(SurfaceHi)
+            )
+            // 这一行就是最底行，向上不再跳焦点，避免跑回被浮层盖住的左侧导航
+            val upNone = Modifier.focusProperties { up = FocusRequester.Cancel }
+            ActionButton("← 返回", onBack, modifier = Modifier.weight(1f).focusRequester(firstFocus).then(upNone), expand = true, fontSize = 14.sp)
+            ActionButton("⏮ 上一首", { PlayerEngine.prev() }, modifier = Modifier.weight(1f).then(upNone), expand = true, fontSize = 14.sp)
             val playing = state.playing
             ActionButton(
                 if (playing) "⏸ 暂停" else "▶ 播放",
                 { PlayerEngine.toggle() },
-                modifier = Modifier.weight(1.15f).then(upToModes),
+                modifier = Modifier.weight(1.1f).then(upNone),
                 primary = true,
                 expand = true,
-                fontSize = 17.sp,
+                fontSize = 14.sp,
             )
-            ActionButton("⏭ 下一首", { PlayerEngine.next() }, modifier = Modifier.weight(1f).then(upToModes), expand = true, fontSize = 17.sp)
-            ActionButton("« 10s", { PlayerEngine.seekBy(-10_000) }, modifier = Modifier.weight(0.85f).then(upToModes), expand = true, fontSize = 17.sp)
-            ActionButton("10s »", { PlayerEngine.seekBy(10_000) }, modifier = Modifier.weight(0.85f).then(upToModes), expand = true, fontSize = 17.sp)
+            ActionButton("⏭ 下一首", { PlayerEngine.next() }, modifier = Modifier.weight(1f).then(upNone), expand = true, fontSize = 14.sp)
+            ActionButton("« 10s", { PlayerEngine.seekBy(-10_000) }, modifier = Modifier.weight(0.9f).then(upNone), expand = true, fontSize = 14.sp)
+            ActionButton("10s »", { PlayerEngine.seekBy(10_000) }, modifier = Modifier.weight(0.9f).then(upNone), expand = true, fontSize = 14.sp)
             val song = state.song
             if (song != null && song.id > 0) {
                 ActionButton(
@@ -175,9 +171,9 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
                             }
                         }
                     },
-                    modifier = Modifier.weight(0.95f).then(upToModes),
+                    modifier = Modifier.weight(0.9f).then(upNone),
                     expand = true,
-                    fontSize = 17.sp,
+                    fontSize = 14.sp,
                 )
             }
         }
@@ -187,7 +183,7 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
 @Composable
 private fun AudioSurface(state: PlayState, sessionId: Int) {
     val song = state.song ?: return
-    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 32.dp, bottom = 168.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 32.dp, bottom = 104.dp)) {
         Row(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.width(340.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(262.dp).clip(RoundedCornerShape(18.dp)).background(SurfaceHi)) {
