@@ -6,7 +6,11 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.efree.algertv.data.Api
 import com.efree.algertv.data.LyricLine
 import com.efree.algertv.data.MvItem
@@ -54,6 +58,11 @@ object PlayerEngine {
     // 内置音源现在自带 4 次重试（退避 250/500/1000ms），12s 常常不够它重试完，给到 22s
     private const val URL_TIMEOUT_MS = 22_000L
 
+    /** 公开电台多数按 UA 做拦截，默认 UA 会被 403 */
+    private const val BROWSER_UA =
+        "Mozilla/5.0 (Linux; Android 9; SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/120.0.0.0 Safari/537.36"
+
     private lateinit var appContext: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var exo: ExoPlayer? = null
@@ -86,6 +95,10 @@ object PlayerEngine {
     var index: Int = -1
         private set
 
+    /** 开放曲目（Audius / 档案馆 / 电台）的直链队列，和 [queue] 互斥 */
+    private var openQueue: List<com.efree.algertv.data.OpenTrack> = emptyList()
+    private var openIndex = -1
+
     fun init(context: Context) {
         appContext = context.applicationContext
         _playMode.value = PlayMode.of(runCatching { Settings.playModeName }.getOrNull())
@@ -93,7 +106,26 @@ object PlayerEngine {
 
     private fun player(): ExoPlayer {
         exo?.let { return it }
-        val p = ExoPlayer.Builder(appContext).build().apply {
+        // 很多公开电台会拒绝 ExoPlayer 默认 UA（直接 403），统一换成浏览器 UA；
+        // ccMixter 的 mp3 直链另开防盗链，必须带 Referer，只对它补头。
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(BROWSER_UA)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(20_000)
+            .setReadTimeoutMs(30_000)
+        val baseFactory = DefaultDataSource.Factory(appContext, httpFactory)
+        val dsFactory = ResolvingDataSource.Factory(baseFactory) { spec ->
+            val host = spec.uri.host.orEmpty()
+            if (host.endsWith("ccmixter.org")) {
+                spec.withRequestHeaders(mapOf("Referer" to "https://ccmixter.org/"))
+            } else {
+                spec
+            }
+        }
+        val p = ExoPlayer.Builder(appContext)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
+            .build()
+            .apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -173,6 +205,8 @@ object PlayerEngine {
         autoAdvance: Boolean = false,
     ) {
         queue = list
+        openQueue = emptyList()
+        openIndex = -1
         index = if (startIndex >= 0) startIndex else list.indexOfFirst { it.id == song.id }
         val seq = ++playSeq
         _state.value = _state.value.copy(
@@ -246,6 +280,8 @@ object PlayerEngine {
     }
 
     fun playVideo(mv: MvItem) {
+        openQueue = emptyList()
+        openIndex = -1
         val seq = ++playSeq
         _state.update { it.copy(song = null, mv = mv, videoUrl = null, loading = true, error = null, lyrics = emptyList()) }
         scope.launch {
@@ -275,6 +311,8 @@ object PlayerEngine {
     /** 播放本地文件（U 盘、SMB 挂载、已下载目录） */
     fun playLocal(path: String, title: String, artist: String) {
         queue = emptyList()
+        openQueue = emptyList()
+        openIndex = -1
         index = -1
         ++playSeq
         val file = java.io.File(path)
@@ -305,7 +343,53 @@ object PlayerEngine {
         p.playWhenReady = true
     }
 
-    fun toggle() {        val p = player()
+    /**
+     * 播放国外开放曲目（Audius / 档案馆 / 电台）：直链是现成的，不必再解析，
+     * 同时记下整页列表，上下曲能在这页里接着走。
+     */
+    fun playExternal(list: List<com.efree.algertv.data.OpenTrack>, startIndex: Int) {
+        val t = list.getOrNull(startIndex) ?: return
+        openQueue = list
+        openIndex = startIndex
+        queue = emptyList()
+        index = -1
+        val seq = ++playSeq
+        _state.value = PlayState(
+            song = Song(
+                id = -1L,
+                name = t.title,
+                artist = t.subtitle,
+                album = t.provider.label,
+                cover = t.cover,
+                durationMs = t.durationMs,
+            ),
+            playing = false,
+            loading = true,
+        )
+        scope.launch {
+            runCatching {
+                val url = t.stream
+                if (seq != playSeq) return@runCatching
+                if (url.isNullOrBlank()) {
+                    _state.update { it.copy(loading = false, error = "拿不到播放地址") }
+                    return@runCatching
+                }
+                val p = player()
+                p.setMediaItem(MediaItem.fromUri(url))
+                p.prepare()
+                p.playWhenReady = true
+                _state.update { it.copy(loading = false, playing = true, error = null) }
+            }.onFailure { e ->
+                Log.w("AlgerTV", "playExternal 失败: ${t.title}", e)
+                if (seq == playSeq) {
+                    _state.update { it.copy(loading = false, playing = false, error = "播放失败：${e.message}") }
+                }
+            }
+        }
+    }
+
+    fun toggle() {
+        val p = player()
         if (p.isPlaying) p.pause() else p.play()
     }
 
@@ -350,6 +434,12 @@ object PlayerEngine {
 
     fun next(auto: Boolean = false) {
         if (!auto) autoChain = 0
+        // 开放曲目页的列表优先：在这页里点开就跟着这页走
+        if (openQueue.isNotEmpty()) {
+            val i = if (openIndex + 1 >= openQueue.size) 0 else openIndex + 1
+            playExternal(openQueue, i)
+            return
+        }
         if (queue.isEmpty()) {
             // 本地文件 / MV 没有队列，放完就停在原位，别卡在加载态
             _state.update { it.copy(loading = false, playing = false) }
@@ -377,6 +467,11 @@ object PlayerEngine {
     }
 
     fun prev() {
+        if (openQueue.isNotEmpty()) {
+            val i = if (openIndex - 1 < 0) openQueue.lastIndex else openIndex - 1
+            playExternal(openQueue, i)
+            return
+        }
         if (queue.isEmpty()) return
         autoChain = 0
         if (_playMode.value == PlayMode.SHUFFLE) {

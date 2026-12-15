@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
 sealed interface Dest {
     data object Home : Dest
     data object Search : Dest
+    data object Open : Dest
     data object Local : Dest
     data object Downloads : Dest
     data object Settings : Dest
@@ -51,6 +52,7 @@ sealed interface Dest {
 private enum class Rail(val label: String, val glyph: String) {
     Home("推荐", "⌂"),
     Search("搜索", "⌕"),
+    Open("发现", "✦"),
     Local("本地", "▤"),
     Downloads("下载", "⬇"),
     Settings("设置", "⚙"),
@@ -184,6 +186,7 @@ fun App() {
                 val selected = when (rail) {
                     Rail.Home -> current is Dest.Home
                     Rail.Search -> current is Dest.Search
+                    Rail.Open -> current is Dest.Open
                     Rail.Local -> current is Dest.Local
                     Rail.Downloads -> current is Dest.Downloads
                     Rail.Settings -> current is Dest.Settings
@@ -195,6 +198,7 @@ fun App() {
                             when (rail) {
                                 Rail.Home -> Dest.Home
                                 Rail.Search -> Dest.Search
+                                Rail.Open -> Dest.Open
                                 Rail.Local -> Dest.Local
                                 Rail.Downloads -> Dest.Downloads
                                 Rail.Settings -> Dest.Settings
@@ -237,6 +241,7 @@ fun App() {
                         onOpenSettings = { go(Dest.Settings) },
                     )
 
+                    is Dest.Open -> OpenScreen(onOpenPlayer = { showMvPlayer = false; showPlayer = true })
                     is Dest.Local -> LocalScreen(onOpenPlayer = { showMvPlayer = false; showPlayer = true })
                     is Dest.Downloads -> DownloadsScreen(onOpenPlayer = { showMvPlayer = false; showPlayer = true })
                     is Dest.Settings -> SettingsScreen()

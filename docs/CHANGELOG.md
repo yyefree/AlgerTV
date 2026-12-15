@@ -641,3 +641,31 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
 - **改法**：`SearchScreen` 里加一条 `BackHandler(enabled = keyboardVisible) { keyboardVisible = false }`，键盘展开时由内层先消费返回键；键盘收起后这条 `BackHandler` 自动失效，返回键交回外层，恢复「首页连按两次退出」的原逻辑。
 - 键盘收起时既有的个人修复保留：焦点自动落到「搜索」按钮，不会掉到左侧导航。
 - 版本 vc28 / 2.11.0，真机（CM311-1A / Android 9）验证：搜索页返回一次 → 键盘收起、停留搜索页；再连按两次 → `AlgerTvBack: double back -> finish` 正常退出到桌面。
+
+## 2.12.0 — 新增「发现」页：国外免费音源
+
+- **需求**：内置网易云那条链路 2026-12 只剩网易云能出声，曲库太窄，需要「一些国外的免费音源」。
+- **选源实测**（PC 侧 HTTP 200 才进候选，再按盒子侧 `ping` 复核）：
+
+| 源 | 接口 | 盒子侧连通 | 结论 |
+|---|---|---|---|
+| Audius | `api.audius.co/v1/tracks/{search,trending}`，取流 `/v1/tracks/{id}/stream` 302 到 CDN | 178ms 通 | 采用，免注册 |
+| ccMixter | `ccmixter.org/api/query?f=json`，`files[].download_url` | 186ms 通 | 采用，直链需 Referer |
+| Radio Browser | `de1.api.radio-browser.info/json/stations/...` | 210ms 通 | 采用，`url_resolved` 就是 mp3 流 |
+| Internet Archive | `archive.org/advancedsearch.php` | **100% 丢包** | 弃用（盒子网络被墙，App 内取不到数据） |
+| Openverse / Deezer | — | 100% 丢包 | 弃用 |
+
+- **新增 `data/OpenSource.kt`**：`OpenProvider{AUDIUS, CCMIXTER, RADIO}` + `OpenTrack`，自带 Conscrypt TLS 栈（老盒子 Android 9 只到 TLS 1.2）与 3 次重试。
+- **新增 `ui/OpenScreen.kt`**：音源标签 + 关键词搜索（复用虚拟键盘）+ 列表；`BackHandler` 让返回键先收键盘；进页面焦点默认落在**当前音源标签**上，遥控器第一步就能换源。
+- **播放器改造（`PlayerEngine`）**：
+  - `playExternal(tracks, index)` 把列表塞进 `openQueue`，`next()/prev()` 优先在该队列内切换，离开「发现」页再播别的会清空队列；
+  - `DefaultHttpDataSource` 统一换成浏览器 UA —— 很多公开电台直接对 `ExoPlayerLib/x.y` 返 403，实测 `Dance Wave!` 修前 `ERROR_CODE_IO_BAD_HTTP_STATUS`、修后正常出声；
+  - 用 `ResolvingDataSource` 只对 `*.ccmixter.org` 注入 `Referer: https://ccmixter.org/`，ccMixter 的 mp3 直链不带这个头一律 403（其它音源不受影响）。
+- **真机验证**（CM311-1A / Android 9 / vc29）：
+  - Audius：默认拉 trending，点第 1 首出声（封面、进度 00:03/03:52、频谱在动）；
+  - ccMixter：切标签拉到列表（`I dunno` / `Reverie` / `Ice and Chilli` …，时长正确），播放 `I dunno` 00:01/02:45 出声，证明 Referer 生效；
+  - 网络电台：topvote 列表可播，`MANGORADIO` 出声；媒体键「下一首」切到 `Dance Wave!` 也出声（修 UA 前这首是 403）。
+- **踩坑记录**：
+  - 盒子只有 toybox + `ping`，没有 curl/wget，HTTP 死活只能在 App 内测；
+  - `DefaultDataSource.Factory` 没有 `setDefaultRequestProperties`，UA 必须挂在 `DefaultHttpDataSource.Factory` 上再作为参数传进去；
+  - 电台普遍 http↔https 混跳，`setAllowCrossProtocolRedirects(true)` 必须开，否则 302 直接失败。

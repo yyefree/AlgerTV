@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.11.0-orange)
+![version](https://img.shields.io/badge/version-2.12.0-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -19,6 +19,10 @@
 | 播放页（频谱 + 歌词 + 十键控制条） | 歌单详情 |
 |---|---|
 | ![player](docs/screenshots/player.png) | ![playlist](docs/screenshots/playlist.png) |
+
+| 发现：Audius | 发现：ccMixter | 发现：网络电台 |
+|---|---|---|
+| ![open](docs/screenshots/open-audius-2.12.0.png) | ![ccmixter](docs/screenshots/open-ccmixter-2.12.0.png) | ![radio](docs/screenshots/open-radio-2.12.0.png) |
 
 | 本地音乐 | 下载 | 设置 |
 |---|---|---|
@@ -37,6 +41,7 @@
 | 下载 | 下载到应用私有目录，已下载列表可播放、可删除 |
 | MV | 搜索结果里的 MV 直接播放（需自建音源） |
 | 语音点播 | 广播 / Activity 拉起即点歌、点 MV、控播放；借小智语音链路说完就放 |
+| 发现 | 国外免费音源：**Audius**（去中心化独立音乐库，trending/搜索）、**ccMixter**（CC 授权混音器乐）、**网络电台**（Radio Browser 全球公开流，点开即播）；免注册免 key，直链直接进播放器 |
 | 设置 | 音源模式切换、自建 API 地址、连接测试、版本信息 |
 
 **遥控器交互**：方向键移动焦点，确认键点选，返回键逐层退出；遥控器媒体键（播放 / 暂停 / 上一首 / 下一首）直接接管播放。所有页面都有明确的初始焦点与越界保护，焦点不会跑到被浮层遮住的导航栏上。
@@ -174,6 +179,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.12.0 | 新增「发现」页：接 Audius / ccMixter / 全球网络电台三家国外免费音源（免注册免 key），电台按浏览器 UA 取流、ccMixter 直链自动带 Referer；发现页焦点默认落在音源标签上
 | 2.11.0 | 搜索页返回键先收虚拟键盘，键盘收起后焦点落到「搜索」按钮
 | 2.10.0 | 本地音乐过滤短片段：1 分钟以内的语音录音/提示音不进歌单，页头显示隐藏条数
 | 2.9.1 | 老盒子补 TLS 1.3（内置 Conscrypt）：强制 1.3 的音源站也能用；换源改为优先网易云同款；搜索无果给明确提示
