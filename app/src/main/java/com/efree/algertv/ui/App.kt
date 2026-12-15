@@ -74,7 +74,7 @@ fun App() {
         stack = listOf(dest)
     }
 
-    // 语音点播（小智 / 夏杰 / adb）触发的播放，直接翻到播放页
+    // 语音点播（小智 / adb）触发的播放，直接翻到播放页
     val voiceOpen by com.efree.algertv.voice.VoiceUi.openPlayer.collectAsState()
     LaunchedEffect(voiceOpen) {
         if (voiceOpen > 0) showPlayer = true

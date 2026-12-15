@@ -17,7 +17,6 @@ import com.efree.algertv.data.Settings
 import com.efree.algertv.player.PlayerEngine
 import com.efree.algertv.ui.AlgerTvTheme
 import com.efree.algertv.ui.App
-import com.efree.algertv.voice.PeasunBridge
 import com.efree.algertv.voice.VoiceCommands
 
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,10 +61,8 @@ class MainActivity : ComponentActivity() {
 
     /**
      * 应用在前台时用动态接收器接点播广播。targetSdk 34 下清单里注册的隐式广播并不可靠，
-     * 动态注册这条路才稳（小智 / 夏杰语音 / adb 都能打进来）。
+     * 动态注册这条路才稳（小智 / adb / 自动化都能打进来）。
      */
-    private var peasunReceiver: BroadcastReceiver? = null
-
     private val voiceReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             val i = intent ?: return
@@ -85,30 +82,21 @@ class MainActivity : ComponentActivity() {
             addAction(VoiceCommands.ACTION_PLAY)
             addAction(VoiceCommands.ACTION_CMD)
         }
-        val queryFilter = IntentFilter(PeasunBridge.A_QUERY)
-        // 盒子上自带夏杰语音，注册成语音能力方后它会主动把识别文本推过来
-        val peasun = PeasunBridge.receiver(this)
         runCatching {
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(voiceReceiver, filter, Context.RECEIVER_EXPORTED)
-                registerReceiver(peasun, queryFilter, Context.RECEIVER_EXPORTED)
             } else {
                 registerReceiver(voiceReceiver, filter)
-                registerReceiver(peasun, queryFilter)
             }
-            peasunReceiver = peasun
-            PeasunBridge.register(this)
         }
     }
 
     override fun onStop() {
         runCatching { unregisterReceiver(voiceReceiver) }
-        peasunReceiver?.let { runCatching { unregisterReceiver(it) } }
-        peasunReceiver = null
         super.onStop()
     }
 
-    /** 外部（小智 / 夏杰语音 / adb / 自动化）点播：Activity 直接带 action 拉起时走这里 */
+    /** 外部（小智 / adb / 自动化）点播：Activity 直接带 action 拉起时走这里 */
     private fun handleVoiceIntent(intent: Intent?) {
         val action = intent?.action ?: return
         if (action != VoiceCommands.ACTION_PLAY && action != VoiceCommands.ACTION_CMD) return

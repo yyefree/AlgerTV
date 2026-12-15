@@ -460,3 +460,24 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
     android.intent.action.BOOT_COMPLETED`，再点歌一次正常开播。
 - 遗留：AlgerTV 进程被 `force-stop` 后桥会消失（Android 语义，非系统应用无法自愈），此时小智点歌会回退成连接失败；
   另外点歌时若小智界面在前台，AlgerTV 只出声不抢前台画面（需要的话可以改成自动拉起播放页）。
+
+
+## 2.5.0 清掉失效的夏杰语音桥（2026-12-15）
+
+夏杰语音（`com.peasun.aispeech`）在这台盒子上只是个空壳：`aimic.AIMicService` 与讯飞 `com.iflytek.xiri` 都没装，
+`voice_interaction_service` 为空，`ps -A` 里也没有它的进程——2.3.0 那套注册桥从推出起就没收到过一条识别文本。
+本轮把它连同盒子上的夏杰一起清掉，避免留一段永远不会执行的死代码误导后来看代码的人。
+
+- 盒子侧：`adb uninstall com.peasun.aispeech`（它装在 `/data/app/`，不是系统分区，普通卸载即可，不需要动 `/system`）；
+  卸载前把 8.4 MB 的 base.apk 备份到本机，恢复只需 `adb install -r`。
+- 代码侧：
+  - 删除 `voice/PeasunBridge.kt`（注册 / 收 query / 回执 / 关键词分流，共 4 个常量与 2 张关键词表）；
+  - `MainActivity` 去掉 `PeasunBridge` 的 import、`peasunReceiver` 字段、`onStart` 里的 query 接收器注册与
+    `PeasunBridge.register(this)`、`onStop` 里的注销，只留自己的 `VOICE_PLAY` / `VOICE_CMD` 动态接收器；
+  - `MusicBridge`、`VoiceCommands`、`App` 里提到「夏杰」的注释同步改成小智链路的说法。
+- 卸载后回归：`dumpsys activity services com.efree.algertv` 仍 `isForeground=true`，
+  `am startservice -n com.efree.xiaozhibox/.XzService -a com.efree.xiaozhibox.MUSIC --es q 后来`
+  → 日志 `小智音乐请求: GET /stream?id=algertv` → `XZ.MUSIC: 播放出错 what=3514`（预期，占位流 404）
+  → AlgerTV 侧 `song hits=30` 选曲开播，播放页与频谱正常。**语音点歌行为与 2.4.0 一致，纯瘦身。**
+- 没动的部分：对外那两个入口（`com.efree.algertv.action.VOICE_PLAY` / `VOICE_CMD`）保持原样，
+  adb、Tasker、HA 之类仍可直接点歌；`BridgeService` 前台服务与开机自启不变。

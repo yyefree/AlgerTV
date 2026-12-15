@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 语音点播入口（给小智、夏杰语音、Tasker、Home Assistant、adb 之类的外部控制方用）。
+ * 语音点播入口（给小智、Tasker、Home Assistant、adb 之类的外部控制方用）。
  *
  * 1) 广播：`am broadcast -a com.efree.algertv.action.VOICE_PLAY --es kw "稻香" --es kind song`
  * 2) 拉起 Activity：`am start -n com.efree.algertv/.MainActivity -a com.efree.algertv.action.VOICE_PLAY --es kw "稻香" --es kind mv`
