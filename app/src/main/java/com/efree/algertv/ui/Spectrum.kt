@@ -131,16 +131,19 @@ fun SpectrumBars(
             val gap = size.width * 0.012f
             val barWidth = (size.width - gap * (barCount - 1)) / barCount
             val radius = barWidth / 2f
-            val brush = Brush.verticalGradient(
-                colors = listOf(Accent, Accent.copy(alpha = 0.35f)),
-                startY = 0f,
-                endY = size.height,
-            )
             for (i in 0 until barCount) {
                 val raw = if (playing) levels.getOrElse(i) { 0f } else 0f
                 val level = raw.coerceIn(0f, 1f)
                 val h = (size.height * (0.05f + level * 0.95f)).coerceAtMost(size.height)
                 val x = i * (barWidth + gap)
+                // 每根柱子一个色相：低频青 → 中频绿黄 → 高频紫粉
+                val hue = 168f + 172f * (i.toFloat() / (barCount - 1))
+                val base = Color.hsv(hue % 360f, 0.72f, 1f)
+                val brush = Brush.verticalGradient(
+                    colors = listOf(base, base.copy(alpha = 0.30f)),
+                    startY = size.height - h,
+                    endY = size.height,
+                )
                 drawRoundRect(
                     brush = brush,
                     topLeft = Offset(x, size.height - h),

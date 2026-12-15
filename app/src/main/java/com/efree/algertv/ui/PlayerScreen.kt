@@ -99,8 +99,11 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
         }
 
         Row(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(28.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 408.dp, end = 56.dp, top = 20.dp, bottom = 28.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ActionButton("← 返回", onBack, modifier = Modifier.focusRequester(firstFocus))
@@ -139,7 +142,8 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
 @Composable
 private fun AudioSurface(state: PlayState, sessionId: Int) {
     val song = state.song ?: return
-    Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 48.dp, bottom = 110.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 48.dp, bottom = 108.dp)) {
+        Row(Modifier.weight(1f).fillMaxWidth()) {
         Column(Modifier.width(360.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(320.dp).clip(RoundedCornerShape(18.dp)).background(SurfaceHi)) {
                 if (!song.cover.isNullOrBlank()) {
@@ -211,13 +215,16 @@ private fun AudioSurface(state: PlayState, sessionId: Int) {
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            SpectrumBars(
-                sessionId = sessionId,
-                playing = state.playing,
-                modifier = Modifier.fillMaxWidth().height(84.dp),
-            )
         }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        // 频谱整条横跨左右两栏，从左边专辑封面下方一直铺到右边
+        SpectrumBars(
+            sessionId = sessionId,
+            playing = state.playing,
+            modifier = Modifier.fillMaxWidth().height(96.dp),
+        )
     }
 }
 
