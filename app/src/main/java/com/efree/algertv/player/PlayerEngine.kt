@@ -141,7 +141,11 @@ object PlayerEngine {
         }
     }
 
-    fun playSong(song: Song, list: List<Song> = listOf(song), startIndex: Int = -1) {
+    fun playSong(song: Song, list: List<Song> = listOf(song), startIndex: Int = -1) =
+        playSong(song, list, startIndex, null)
+
+    /** [readyUrl] 已拿到的直链：外部点播时先解析过一次，避免立刻二次请求被音源限流 */
+    fun playSong(song: Song, list: List<Song>, startIndex: Int, readyUrl: String?) {
         queue = list
         index = if (startIndex >= 0) startIndex else list.indexOfFirst { it.id == song.id }
         _state.value = _state.value.copy(
@@ -162,7 +166,7 @@ object PlayerEngine {
                     _state.value = _state.value.copy(lyrics = merged)
                 }
             }
-            val url = runCatching { withContext(Dispatchers.IO) { Api.songUrl(song.id) } }.getOrNull()
+            val url = readyUrl ?: runCatching { withContext(Dispatchers.IO) { Api.songUrl(song.id) } }.getOrNull()
             if (url.isNullOrBlank()) {
                 _state.value = _state.value.copy(
                     loading = false,

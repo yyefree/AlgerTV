@@ -376,3 +376,28 @@ app/src/main/java/com/efree/algertv/
 - `ui/PlayerScreen.kt`：删掉 `Text("歌词", …)` 与紧跟的 `Spacer(10.dp)`；「暂无歌词」空态与 `LazyColumn` 的居中布局不变。
 - 真机：播放《春が灯り》确认右栏第一行就是歌词正文（上图），上下滚动高亮跟随正常，其它页面无影响。
 
+
+---
+
+## 2.2.0 语音 / 外部点播入口（2026-12-15）
+
+盒子上已经装了小智（`com.efree.xiaozhibox`，自写的 Android 版），目标是「对着盒子说一句就放歌，最好直接放 MV」。小智自己是 SYSTEM/PRIVILEGED 应用，重新编译重装很可能因为缺平台签名装不上，风险太大，所以这一版先把能力做在 AlgerTV 这一侧：**开一个通用语音点播入口，谁发广播/谁拉起 Activity 都能点歌**，小智、夏杰语音、Tasker、HA、adb 全都接得上。
+
+- 新增 `voice/VoiceCommands.kt`：
+  - `ACTION_PLAY`（`com.efree.algertv.action.VOICE_PLAY`）+ extra `kw`、`kind`（`song`/`mv`）；
+  - `ACTION_CMD`（`com.efree.algertv.action.VOICE_CMD`）+ extra `cmd`（`play`/`pause`/`toggle`/`next`/`prev`/`stop`）；
+  - `clean()` 把「播放周杰伦的晴天」这类口语剥成「周杰伦 晴天」，长词优先替换避免留下半截字；
+  - 说「MV / 视频 / 画面」自动走 MV 分支；内置音源下 MV 直接 toast 提示需自建音源；
+  - `VoiceUi.openPlayer` 状态流，App 收到就自动翻到播放页浮层。
+- `MainActivity`：`onNewIntent` + `handleVoiceIntent` 支持「Activity 带 action 直接拉起」（冷启动也能点播）；`onStart/onStop` 动态注册广播接收器——**targetSdk 34 下清单里注册的隐式广播并不可靠，实测同一个 action 时而收到时而丢，动态注册才稳**，所以清单里的 `<receiver>` 最终删掉，只留动态那条。
+- 选曲策略（踩坑换来的）：
+  - 口播带歌手时（「周杰伦 晴天」），音源按整串搜几乎搜不到，补搜一次纯歌名再按 id 合并；
+  - 先按歌名相似度分组（完全一致 / 开头一致 / 包含），组内再按歌手命中、原唱优先排序，钢琴版 / 伴奏 / 翻唱 / DJ 版 / 铃声降权；
+  - 取流失败会自动换同组下一条候选，全组都不行才放宽一档，**避免语音点歌结果放出一首钢琴曲**；
+  - `PlayerEngine.playSong` 新增 `readyUrl` 重载：外部点播已经解析过直链，直接复用，不再立刻二次请求（实测两次连发必被音源 429，页面直接报「拿不到播放地址」）。
+- 取流重试：`resolveUrl()` 1.2s / 2s / 2.8s 三次退避，音源抖动时能救回来。
+- 真机（盒子 192.168.9.130，Android 9）实测：
+  - `am broadcast -a ….VOICE_PLAY --es kw '孤勇者'` → 3.7s 搜完，选到陈奕迅原版，播放页自动打开，频谱开始跳、歌词滚动正常；
+  - `am broadcast -a ….VOICE_CMD --es cmd next` → 切歌成功；
+  - `--es kw '周杰伦 晴天'` 原版取流被限流，自动退到同名候选（舟子《晴天》），流程未中断；
+  - 注：原唱在 GD Studio 上经常取不到流（版权），MV 全链路仍要自建 NeteaseCloudMusicApi，见 README「音源说明」。

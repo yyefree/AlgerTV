@@ -1,6 +1,10 @@
 package com.efree.algertv
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +17,7 @@ import com.efree.algertv.data.Settings
 import com.efree.algertv.player.PlayerEngine
 import com.efree.algertv.ui.AlgerTvTheme
 import com.efree.algertv.ui.App
+import com.efree.algertv.voice.VoiceCommands
 
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -45,6 +50,64 @@ class MainActivity : ComponentActivity() {
                 App()
             }
         }
+        handleVoiceIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleVoiceIntent(intent)
+    }
+
+    /**
+     * 应用在前台时用动态接收器接点播广播。targetSdk 34 下清单里注册的隐式广播并不可靠，
+     * 动态注册这条路才稳（小智 / 夏杰语音 / adb 都能打进来）。
+     */
+    private val voiceReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            val i = intent ?: return
+            VoiceCommands.handle(
+                this@MainActivity,
+                i.action,
+                i.getStringExtra(VoiceCommands.EXTRA_KW),
+                i.getStringExtra(VoiceCommands.EXTRA_KIND),
+                i.getStringExtra(VoiceCommands.EXTRA_CMD),
+            )
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter().apply {
+            addAction(VoiceCommands.ACTION_PLAY)
+            addAction(VoiceCommands.ACTION_CMD)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(voiceReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(voiceReceiver, filter)
+            }
+        }
+    }
+
+    override fun onStop() {
+        runCatching { unregisterReceiver(voiceReceiver) }
+        super.onStop()
+    }
+
+    /** 外部（小智 / 夏杰语音 / adb / 自动化）点播：Activity 直接带 action 拉起时走这里 */
+    private fun handleVoiceIntent(intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action != VoiceCommands.ACTION_PLAY && action != VoiceCommands.ACTION_CMD) return
+        VoiceCommands.handle(
+            this,
+            action,
+            intent.getStringExtra(VoiceCommands.EXTRA_KW),
+            intent.getStringExtra(VoiceCommands.EXTRA_KIND),
+            intent.getStringExtra(VoiceCommands.EXTRA_CMD),
+        )
+        intent.action = null // 避免配置变更重新走一遍
     }
 
     private fun askRecordPermission() {

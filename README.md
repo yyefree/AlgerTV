@@ -36,6 +36,7 @@
 | 本地音乐 | MediaStore 扫描（盒内存储 / U 盘 / 移动硬盘），同目录同名 `.lrc` 自动挂歌词 |
 | 下载 | 下载到应用私有目录，已下载列表可播放、可删除 |
 | MV | 搜索结果里的 MV 直接播放（需自建音源） |
+| 语音点播 | 广播或 Activity 拉起即点歌 / 点 MV / 控播放，可对接盒上任意语音助手（详见下文） |
 | 设置 | 音源模式切换、自建 API 地址、连接测试、版本信息 |
 
 **遥控器交互**：方向键移动焦点，确认键点选，返回键逐层退出；遥控器媒体键（播放 / 暂停 / 上一首 / 下一首）直接接管播放。所有页面都有明确的初始焦点与越界保护，焦点不会跑到被浮层遮住的导航栏上。
@@ -93,6 +94,8 @@ app/src/main/java/com/efree/algertv/
 │   ├── LocalMusic.kt        # MediaStore 本地扫描
 │   ├── Models.kt            # 数据模型
 │   └── Settings.kt          # SharedPreferences 配置
+├── voice/
+│   └── VoiceCommands.kt     # 语音点播入口：关键词清洗、选曲打分、取流重试
 ├── player/
 │   ├── PlayerEngine.kt      # 播放队列、播放模式、进度 ticker、audioSessionId 兜底
 │   └── Lrc.kt               # LRC 解析（含翻译对轴）
@@ -108,10 +111,35 @@ app/src/main/java/com/efree/algertv/
     └── Theme.kt / Format.kt
 ```
 
+## 语音 / 外部点播
+
+电视盒子上的语音助手（小智、夏杰语音、天猫/小米的自动化）不用改造成本就能点歌：AlgerTV 对外开了两个入口，一条广播或一条 `startActivity` 即可让它「张嘴就唱」，歌名会自动清洗（「播放周杰伦的晴天」→ 搜「周杰伦 晴天」），命中后自动跳到播放页。
+
+```bash
+# 点歌（应用在前台时用广播最省事）
+adb shell am broadcast -a com.efree.algertv.action.VOICE_PLAY --es kw '周杰伦 晴天' --es kind song
+
+# 点 MV（需要自建音源；内置音源没有 MV 接口）
+adb shell am start -n com.efree.algertv/.MainActivity \
+  -a com.efree.algertv.action.VOICE_PLAY --es kw '孤勇者' --es kind mv
+
+# 播放控制
+adb shell am broadcast -a com.efree.algertv.action.VOICE_CMD --es cmd next   # play/pause/toggle/next/prev/stop
+```
+
+| 参数 | 作用 |
+|---|---|
+| `kw` | 关键词，歌名或「歌手 歌名」都行 |
+| `kind` | `song`（默认）/ `mv`；说「放个 MV」「视频」也会走 MV 分支 |
+| `cmd` | 仅 `VOICE_CMD` 用：`play` `pause` `toggle` `next` `prev` `stop` |
+
+选曲不是简单取第一条：先按歌名相似度分组，组内再按原唱优先排序（钢琴版 / 伴奏 / 翻唱 / DJ 版降权），某一条取流失败会自动换下一条同名候选，避免语音点了半天放出一首钢琴曲。
+
 ## 版本历史
 
 | 版本 | 内容 |
 |---|---|
+| 2.2.0 | 语音 / 外部点播入口（广播 + Activity），智能选曲与取流重试 |
 | 2.1.0 | 去掉播放页歌词区顶部的小标题 |
 | 2.0.0 | 内置榜单扩到 16 个，搜索页新增榜单区 |
 | 1.9.0 | 播放模式与播放控制合并成单行十键 |
