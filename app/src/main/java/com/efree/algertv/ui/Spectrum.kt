@@ -30,10 +30,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * 频谱电平的唯一来源。
+ * 频谱电平的唯一来源，只给底部频谱柱用。
  *
- * 系统对同一个 audio session 只让挂一个 Visualizer，第二个实例会直接失败，
- * 所以底部频谱柱和播放页的梦幻曲线都从这里读同一份数据，用引用计数控制挂载/释放。
+ * 系统对同一个 audio session 只允许挂一个 Visualizer，第二个实例会直接失败，
+ * 所以这里做成单例 + 引用计数：谁要用谁 acquire，不用了就 release。
+ * 播放页的梦幻曲线是纯装饰动画，不读这里的数据（2.26.0 起）。
  */
 object AudioLevels {
     const val BAR_COUNT = 48
@@ -147,7 +148,9 @@ object AudioLevels {
                         }
                     }
                 },
-                Visualizer.getMaxCaptureRate(),
+                // 采样率取满速的一半（约 10 Hz）：柱子高度照样跟得上，
+                // 播放页每秒的重绘次数却能少一半——盒子只有 4×A55
+                (Visualizer.getMaxCaptureRate() / 2).coerceAtLeast(1),
                 false,
                 true,
             )

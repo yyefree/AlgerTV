@@ -13,8 +13,8 @@ android {
         applicationId = "com.efree.algertv"
         minSdk = 23
         targetSdk = 34
-        versionCode = 42
-        versionName = "2.25.0"
+        versionCode = 43
+        versionName = "2.26.0"
     }
 
     buildTypes {

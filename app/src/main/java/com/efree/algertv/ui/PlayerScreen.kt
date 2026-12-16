@@ -69,9 +69,12 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
     var downloading by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
     val lyricFocus = remember { FocusRequester() }
+    // 有些源返回的 LRC 全是没有文字的空白行（时间戳有、内容是空），这种等于没歌词：
+    // 既不该把一整屏「♪」占位摆出来，也该让梦幻曲线顶上
+    val hasLyrics = state.lyrics.any { it.text.isNotBlank() }
     // 歌词列表挂载后才开放「↓ 进歌词」；没歌词时给 Cancel，否则 requester 没有附着点会抛异常
     val lyricFocusDown =
-        if (state.lyrics.isNotEmpty() && state.videoUrl == null) lyricFocus else FocusRequester.Cancel
+        if (hasLyrics && state.videoUrl == null) lyricFocus else FocusRequester.Cancel
     val modeFocus = remember { FocusRequester() }
     val sessionId by PlayerEngine.audioSessionId.collectAsState()
 
@@ -249,13 +252,11 @@ private fun AudioSurface(state: PlayState, sessionId: Int, lyricFocus: FocusRequ
 
             // 歌词：右侧一整栏，水平居中，字号加大
             Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (state.lyrics.isEmpty()) {
-                    // 没歌词就放梦幻曲线：波线与光晕实时跟着这首歌的能量走
-                    DreamWave(
-                        sessionId = sessionId,
-                        playing = state.playing,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
+                // 全是空白行也算没歌词（见 PlayerScreen 里的 hasLyrics 说明）
+                val hasLyrics = state.lyrics.any { it.text.isNotBlank() }
+                if (!hasLyrics) {
+                    // 没歌词就放梦幻曲线：纯装饰动画，不取音频电平，几乎不吃性能
+                    DreamWave(modifier = Modifier.weight(1f).fillMaxWidth())
                 } else {
                     val listState = rememberLazyListState()
                     val currentIndex = state.lyrics.indexOfLast { it.timeMs <= state.positionMs }

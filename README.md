@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.25.0-orange)
+![version](https://img.shields.io/badge/version-2.26.0-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -190,6 +190,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.26.0 | 梦幻曲线改成纯装饰动画（10 fps，不再读音频电平，也不再占 Visualizer），播放页每秒重绘从约 37 帧降到约 20 帧；顺带把频谱采样降到 10 Hz、修掉「LRC 全空行」时摆满一屏「♪」占位的问题 |
 | 2.25.0 | 没歌词的歌不再干瞪眼「暂无歌词」：右侧改放梦幻可视化——四条彩色波线 + 闪烁星点 + 中心光晕，振幅与亮度实时跟着这首歌的低/中/高频能量走；频谱与曲线共用同一个 Visualizer（系统只让挂一个） |
 | 2.24.0 | 音源不再只吊在一棵树上（→ [RuiC-MusicDock](https://github.com/HRuiCcc/RuiC-MusicDock) 的实现思路）：新增酷我 / 5sing / Jamendo / Audius 四家**直连源**，搜索四源并行、直连优先，聚合接口 429/521/超时也能取流；酷我顺带补上歌词；过滤酷我 10 秒试听片与 5sing 伴奏 |
 | 2.23.0 | 不用小智了：App 自己绑 `UDP 50860` 收遥控器语音流，sherpa-onnx 流式 Zipformer 离线识别（松手到出字约 0.76 秒，上一版 Vosk 要 5.66 秒），结果直接进语音点播管线；小智已停用，APK 93.9 MB |
