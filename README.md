@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.23.0-orange)
+![version](https://img.shields.io/badge/version-2.24.0-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -74,8 +74,15 @@ cd AlgerTV
 
 | 模式 | 说明 | 覆盖 |
 |---|---|---|
-| 内置音源（默认） | 内置公开网易云节点（GD Studio），开箱即用 | 搜歌、16 个榜单、歌单全量曲目、取流（320→192→128 三级降级）、歌词、封面 |
+| 直连音源（默认，搜索优先走） | App 内置四家直连源，请求直发上游、不经过任何中转：**酷我**（搜索 + 320/128 取流 + 歌词）、**5sing**（原创/翻唱）、**Jamendo**、**Audius** | 搜歌、取流、歌词（酷我）、封面 |
+| 内置音源（聚合） | 内置公开网易云节点（GD Studio），开箱即用 | 16 个榜单、歌单全量曲目、取流（320→192→128 三级降级）、歌词、封面 |
 | 自建服务 | 自己跑 [NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi)，在设置里填 `http://<IP>:30488` | 上面全部 + 每日推荐、搜歌单、MV、音源解析插件 |
+
+**搜索优先级**：四家直连源并行（单源 9 秒上限）→ 直连全空才回聚合接口。榜单、歌单固定走聚合接口。
+
+**取流顺序**：直连源的歌直接向对应平台取流；其余先走聚合接口，聚合失败（429/521/超时）时用「歌名 + 歌手」回直连源兜底，所以聚合接口挂掉也不至于完全点不出歌。
+
+**踩过的源（实测不可用，勿再试）**：网易云未登录取流恒 `code=-110`、外链 302 到 `/404`；酷狗 `getSongInfo.php` 返回空 `url`；QQ 音乐未登录 vkey 为 null；FMA 接口 404。
 
 内置音源拿不到播放地址时会自动回退去自建服务再试一次；部分曲目因版权或需登录仍会失败，属上游曲库限制。
 
@@ -183,6 +190,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.24.0 | 音源不再只吊在一棵树上（→ [RuiC-MusicDock](https://github.com/HRuiCcc/RuiC-MusicDock) 的实现思路）：新增酷我 / 5sing / Jamendo / Audius 四家**直连源**，搜索四源并行、直连优先，聚合接口 429/521/超时也能取流；酷我顺带补上歌词；过滤酷我 10 秒试听片与 5sing 伴奏 |
 | 2.23.0 | 不用小智了：App 自己绑 `UDP 50860` 收遥控器语音流，sherpa-onnx 流式 Zipformer 离线识别（松手到出字约 0.76 秒，上一版 Vosk 要 5.66 秒），结果直接进语音点播管线；小智已停用，APK 93.9 MB |
 | 2.21.0 | 命中音源 429 就整体冷却 45 秒，不再每首歌重试 3 次、一次语音点播连打几十个请求把限流窗口越拖越长；语音点播遇限流立刻收手并提示「音源限流，请 N 秒后再点」，播放页错误也区分限流与无版权 |
 | 2.20.0 | 接入系统媒体会话：歌名 / 歌手 / 封面进 MediaMetadata，屏保与系统媒体面板终于能看到「正在播什么」，媒体键有会话可挂；取流读超时 20→8 秒、整体 22→12 秒，超时不再重试、一个码率失败即换源，切歌不再空转 40 秒「解析中」 |

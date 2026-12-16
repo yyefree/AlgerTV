@@ -86,7 +86,7 @@ fun SettingsScreen() {
         Spacer(Modifier.height(8.dp))
         Text(
             text = if (mode == "builtin" || Settings.apiBase.isBlank()) {
-                "当前生效：内置音源（网易云公开节点）"
+                "当前生效：内置音源（直连 酷我 / 5sing / Jamendo / Audius + 网易云）"
             } else {
                 "当前生效：自建服务"
             },
@@ -117,14 +117,14 @@ fun SettingsScreen() {
             Spacer(Modifier.height(8.dp))
             Text(
                 "当前曲库：${com.efree.algertv.data.BuiltinSource.currentSource().label}" +
-                    "（榜单固定走网易云；别的库的歌播放时会自动换成网易云同款）",
+                    "（这里选的是聚合接口的曲库；搜索会先走直连源，聚合与直连都拿不到才换源）",
                 color = Accent,
                 fontSize = 15.sp,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "实测 2026-12：网易云可搜可播；酷狗能搜到但取流接口已废；QQ音乐/酷我/咪咕 主接口已停用。" +
-                    "所以选它们的意义是「曲库更全、照样能唱」，播放自动换源。",
+                "实测 2026-12：直连 酷我 / 5sing / Jamendo / Audius 均可搜可播，不经过任何中转；" +
+                    "聚合接口（网易云节点）用来补榜单、歌单和冷门歌，它限流时会自动退回直连源取流。",
                 color = TextDim,
                 fontSize = 14.sp,
             )

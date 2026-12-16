@@ -71,6 +71,9 @@ object BuiltinSource {
         .retryOnConnectionFailure(true)
         .build()
 
+    /** 直连音源复用这套连接池与 TLS 栈，省得再建一遍 */
+    internal val http: OkHttpClient get() = client
+
     /**
      * 备用实例给酷狗这类非数字 id 时，会按哈希合成一个 id。这类 id 在网易云自己的接口里并不存在，
      * 拿去请求只会白等几轮重试，所以留个水位线判断。

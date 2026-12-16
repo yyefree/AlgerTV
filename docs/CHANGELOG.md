@@ -721,3 +721,39 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
   - `acceptWaveform` 要 `FloatArray`（-1..1），16 bit PCM 必须除以 32768。
   - 盒子上「按键有反应但一直 0 帧」是老坑：先 `svc bluetooth disable` → 等 `/dev/hidraw0` 重连 → 再 `killall audioserver`；顺序反了会一直 `Bad file descriptor`。
 - **已知限制**：14M 小模型长句会漏字，短指令和「歌手 + 歌名」最稳；能不能播出来仍取决于公共音源是否限流（`music-api.gdstudio.xyz` 的 429/521），与语音链路无关。
+
+## 2.24.0 多源直连：酷我 / 5sing / Jamendo / Audius（2026-12-16）
+
+上一版语音识别快了，但「点歌点不出来」——日志里聚合接口 `music-api.gdstudio.xyz` 一次 `HTTP 521`、一次读超时 10 秒、一次 429 进 45 秒冷却。搜索能拿 30 条命中，卡在取流。这一版把取流从这个单点拆开。
+
+**做法（参考 HRuiCcc/RuiC-MusicDock 的九源聚合写法）**
+
+- 新增 `data/DirectSources.kt`：酷我、5sing、Jamendo、Audius 四家直连，请求直发上游，不经过任何中转。
+- `search()` 用 `coroutineScope` + 4 个 `async` 并行，单源 9 秒上限；谁超时、谁失败、谁无结果都打日志（tag `AlgerTVSrc`）。
+- `Song.id` 用分段编码区分来源：酷我 `2e12`、Jamendo `3e12`、5sing `4e12`（`id*4 + typeIdx`，type 表 `yc/fc/bz`）、Audius `5e12`（base58 id 哈希取模，真实 id 存内存 map）。
+- `Api.kt` 三处接线：`searchSongs` 直连优先（直连全空才回聚合）；`songUrl` / `songUrlFor` 先走直连，聚合失败再用「歌名 + 歌手」调 `resolveByKeyword` 兜底；`lyric` 遇到直连 id 先查酷我歌词。
+
+**实测（CM311-1A / Android 9 / vc41）**
+
+| 关键词 | 酷我 | 5sing | Jamendo | Audius | 取流 |
+|---|---|---|---|---|---|
+| 稻香 | 24 | 5 | 无结果 | 30 | ok |
+| 海阔天空 | 26 | 5 | 无结果 | 30 | ok |
+| Shape of You | 30 | 5 | 30 | 30 | ok |
+
+播放页实测 00:15/06:09、封面、彩色频谱、按钮一行均正常；`logcat` 里 `url 2000211550478 海阔天空 -> ok` → `play 海阔天空 - 夏天的雨`。
+
+**踩坑记录**
+
+- 网易云直连做不通：未登录 `POST /api/song/enhance/player/url/v1` 恒 `code=-110`、`url` 空；外链 `song/media/outer/url` 302 到 `/404`。搜索接口免登录可用，但只能搜不能播，所以没接。
+- 酷狗 `m.kugou.com/app/i/getSongInfo.php?cmd=playInfo` 返回 `url` 为空；QQ 音乐 `u.y.qq.com/cgi-bin/musicu.fcg` 未登录 `req_0.data` 为 null；FMA `api/search` 404 —— 三家都排除。
+- 酷我返回的不是合法 JSON：单引号、`\&`、`\/`、`&nbsp;`、`<em>` 混排，且每条记录里嵌着 `audiobookpayinfo`、`mvpayinfo` 小对象。按「不含花括号的对象」切块会匹配 0 条，最后改成用 `'DC_TARGETID'` 当锚点、扫全部字段出现位置、给每个锚点取「距离最近」的字段值。
+- 酷我字段名在 `itemset=web_2013` 下是 `NAME`/`PICPATH`，在网页版是 `SONGNAME`/`web_albumpic_short`，两套都要认。
+- 版权受限的曲子酷我只给 10 秒试听（`DURATION=10`），播下去「响两声就完」，现在 `DURATION` 在 1–59 秒的条目直接丢弃；5sing 的 `bz`（伴奏）也不再塞进搜索结果。
+- Jamendo 要现场算签名：`x-jam-call: $<sha1(path+nonce)>*<nonce>~`，配合 `x-jam-version: 4rkl5f`、`referer`、`x-requested-with`。
+
+**已知限制**
+
+- 周杰伦、Beyond 这类原唱在酷我侧只有 10 秒试听（版权在腾讯手里），所以语音搜「稻香」落到的是完整版翻唱。这不是选曲策略的 bug，是曲库现实。
+- Audius 服务侧不稳：同一关键词有时 30 条、有时无结果。
+- 语音选曲仍偏向翻唱（`VoiceCommands.titleScore` 只比歌名，同分按接口顺序取前 4），后续可考虑接「原唱歌手」投票。

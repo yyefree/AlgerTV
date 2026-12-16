@@ -24,7 +24,8 @@ object Api {
     val supportsMv: Boolean get() = !isBuiltin
     val supportsRecommend: Boolean get() = !isBuiltin
 
-    val sourceLabel: String get() = if (isBuiltin) "内置音源 · 网易云" else "自建服务 · ${Settings.apiBase}"
+    val sourceLabel: String
+        get() = if (isBuiltin) "内置音源 · 直连 + 网易云" else "自建服务 · ${Settings.apiBase}"
 
     // ---------------- 首页 ----------------
 
@@ -52,7 +53,13 @@ object Api {
     // ---------------- 搜索 ----------------
 
     suspend fun searchSongs(keywords: String, limit: Int = 40): List<Song> =
-        if (isBuiltin) BuiltinSource.searchSongs(keywords, limit) else CustomApi.searchSongs(keywords, limit)
+        if (isBuiltin) {
+            // 直连源优先：不走第三方聚合中转，限流/挂站都与它无关；一个都没命中再回网易云聚合
+            val direct = runCatching { DirectSources.search(keywords, limit) }.getOrDefault(emptyList())
+            if (direct.isNotEmpty()) direct else BuiltinSource.searchSongs(keywords, limit)
+        } else {
+            CustomApi.searchSongs(keywords, limit)
+        }
 
     suspend fun searchPlaylists(keywords: String, limit: Int = 24): List<PlaylistItem> =
         if (isBuiltin) emptyList() else CustomApi.searchPlaylists(keywords, limit)
@@ -66,6 +73,11 @@ object Api {
     // ---------------- 播放与歌词 ----------------
 
     suspend fun songUrl(id: Long, level: String = "exhigh"): String? {
+        if (isBuiltin && DirectSources.isDirect(id)) {
+            runCatching { DirectSources.resolveById(id) }.getOrNull()?.let {
+                if (it.isNotBlank()) return it
+            }
+        }
         val primary = if (isBuiltin) {
             runCatching { BuiltinSource.songUrl(id) }.getOrNull()
         } else {
@@ -79,18 +91,31 @@ object Api {
         return null
     }
 
-    /** 知道歌名和歌手时优先用这个：本库没版权会自动去酷狗换源 */
+    /** 知道歌名和歌手时优先用这个：本库没版权会自动去直连源 / 酷狗换源 */
     suspend fun songUrlFor(song: Song): String? {
         if (!isBuiltin) return songUrl(song.id)
+        if (DirectSources.isDirect(song.id)) {
+            runCatching { DirectSources.resolve(song) }.getOrNull()?.let {
+                if (it.isNotBlank()) return it
+            }
+        }
         val primary = runCatching { BuiltinSource.resolveUrl(song) }.getOrNull()
         if (!primary.isNullOrBlank()) return primary
         if (Settings.apiBase.isNotBlank()) {
-            return runCatching { CustomApi.songUrl(song.id) }.getOrNull()
+            runCatching { CustomApi.songUrl(song.id) }.getOrNull()?.let { return it }
         }
-        return null
+        // 聚合接口拿不到（限流 / 挂站 / 没版权）时，拿「歌名 歌手」去直连源换一条直链。
+        // 这是限流窗口里唯一还能出声的路。
+        val keyword = listOf(song.name, song.artist.substringBefore(" / ")).filter { it.isNotBlank() }
+            .joinToString(" ")
+        return runCatching { DirectSources.resolveByKeyword(keyword) }.getOrNull()
     }
 
     suspend fun lyric(id: Long): Pair<String, String> {
+        if (isBuiltin && DirectSources.isDirect(id)) {
+            val direct = runCatching { DirectSources.lyric(id) }.getOrDefault("" to "")
+            if (direct.first.isNotBlank()) return direct
+        }
         val primary = if (isBuiltin) {
             runCatching { BuiltinSource.lyric(id) }.getOrDefault("" to "")
         } else {
