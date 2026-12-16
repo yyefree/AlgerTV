@@ -160,7 +160,10 @@ object AudioLevels {
             v.enabled = true
             vis = v
             session = sessionId
-            _status.value = "已接入会话 $sessionId"
+            // 这里必须直接落 "ok"：原来写的是「已接入会话 $sessionId」，
+            // 而界面判的是 `status != "ok"` 就显示「频谱不可用」——
+            // 接得好好的，却要在第一帧数据到达前闪一句「不可用（已接入会话 512）」
+            _status.value = "ok"
             android.util.Log.i("AlgerTvSpectrum", "attached session=$sessionId size=$size")
         }.onFailure { t ->
             runCatching { vis?.release() }

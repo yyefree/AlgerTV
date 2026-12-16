@@ -59,7 +59,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.efree.algertv.player.PlayerEngine
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
@@ -201,7 +200,9 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
                                 scope.launch(Dispatchers.Main) { downloadHint = "下载中 $p%" }
                             }
                             downloadHint = result.fold(
-                                onSuccess = { "已保存：${it.filePath}" },
+                                // 只报文件名：完整路径是 /storage/emulated/0/Android/data/... 一长串，
+                                // 720p 一行根本放不下，前 4 秒只能看到开头那几个目录名
+                                onSuccess = { "已保存：${java.io.File(it.filePath).name}" },
                                 onFailure = { "下载失败：${it.message}" },
                             )
                             downloading = false

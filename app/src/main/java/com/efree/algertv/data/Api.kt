@@ -141,7 +141,7 @@ object Api {
         if (isBuiltin) null else runCatching { CustomApi.mvUrl(id) }.getOrNull()
 
     suspend fun ping(): Boolean =
-        if (isBuiltin) runCatching { BuiltinSource.songUrl(347230) }.isSuccess else CustomApi.ping()
+        if (isBuiltin) BuiltinSource.ping() else CustomApi.ping()
 
     fun formatCount(count: Long): String = when {
         // 显式指定 Locale：某些 ROM 把系统语言改成阿拉伯语/德语后，

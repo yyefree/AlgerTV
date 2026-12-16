@@ -303,6 +303,17 @@ object BuiltinSource {
 
     // ---------------------------------------------------------------- 对外能力
 
+    /**
+     * 「测试连接」用：真发一个最轻的搜索请求。
+     *
+     * 原来 Api.ping() 在内置模式下打的是 songUrl(347230) 再包一层 runCatching：
+     * 那首歌从没被搜索过、idSource 里没有记录，songUrl 直接返回 null 而不抛异常，
+     * runCatching 于是判定「成功」——不管音源是不是全挂了，按钮都显示连接成功。
+     */
+    suspend fun ping(): Boolean = runCatching {
+        gd(mapOf("types" to "search", "source" to "netease", "name" to "ping", "count" to "1", "pages" to "1"))
+    }.isSuccess
+
     suspend fun coverUrl(picId: String, size: Int = 300): String? {
         if (picId.isBlank()) return null
         val root = runCatching {

@@ -25,7 +25,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +71,10 @@ fun App() {
     // 首页再按一次返回键退出的时间戳
     var lastBackAt by remember { mutableStateOf(0L) }
     val state by PlayerEngine.state.collectAsState()
+    // 侧栏「随便听听 + 6 个入口」每个键一个 requester：列内上下键走这条链，
+    // 底部迷你条按左键也回到第 0 个。
+    // 不显式接的话，迷你条里的 ⏸ / ▶ 会在同一行内自己循环，遥控器左键永远走不出那三个按钮。
+    val railReqs = remember { List(Rail.entries.size + 1) { androidx.compose.ui.focus.FocusRequester() } }
 
     val current = stack.last()
 
@@ -94,32 +100,38 @@ fun App() {
         if (casualBusy) return
         casualBusy = true
         scope.launch {
-            var played = false
-            val charts = runCatching {
-                withContext(Dispatchers.IO) { Api.toplist() }
-            }.getOrDefault(emptyList()).filter { it.id > 0 }.shuffled()
-            // 上游节点抽风时（503 / 521）换几个榜单再试，最多试 5 次
-            for (chart in charts.take(5)) {
-                val songs = runCatching {
-                    withContext(Dispatchers.IO) { Api.playlistFull(chart.id).second }
-                }.getOrNull().orEmpty().filter { it.id > 0 }
-                if (songs.isNotEmpty()) {
-                    val idx = songs.indices.random()
-                    PlayerEngine.setPlayMode(PlayMode.SHUFFLE)
-                    PlayerEngine.playSong(songs[idx], songs, idx)
-                    showMvPlayer = false
-                    showPlayer = true
-                    played = true
-                    break
+            // 用 try/finally 复位，不再挂 invokeOnCompletion：
+            // 那个回调的线程不保证是主线程，写 Compose 状态会有隐患
+            try {
+                var played = false
+                val charts = runCatching {
+                    withContext(Dispatchers.IO) { Api.toplist() }
+                }.getOrDefault(emptyList()).filter { it.id > 0 }.shuffled()
+                // 上游节点抽风时（503 / 521）换几个榜单再试，最多试 5 次
+                for (chart in charts.take(5)) {
+                    val songs = runCatching {
+                        withContext(Dispatchers.IO) { Api.playlistFull(chart.id).second }
+                    }.getOrNull().orEmpty().filter { it.id > 0 }
+                    if (songs.isNotEmpty()) {
+                        val idx = songs.indices.random()
+                        PlayerEngine.setPlayMode(PlayMode.SHUFFLE)
+                        PlayerEngine.playSong(songs[idx], songs, idx)
+                        showMvPlayer = false
+                        showPlayer = true
+                        played = true
+                        break
+                    }
+                    kotlinx.coroutines.delay(400)
                 }
-                kotlinx.coroutines.delay(400)
+                if (!played) {
+                    android.widget.Toast
+                        .makeText(context, "音源暂时取不到歌，稍后再点一次", android.widget.Toast.LENGTH_SHORT)
+                        .show()
+                }
+            } finally {
+                casualBusy = false
             }
-            if (!played) {
-                android.widget.Toast
-                    .makeText(context, "音源暂时取不到歌，稍后再点一次", android.widget.Toast.LENGTH_SHORT)
-                    .show()
-            }
-        }.invokeOnCompletion { casualBusy = false }
+        }
     }
 
     // 语音点播（小智 / adb）触发的播放，直接翻到播放页
@@ -180,7 +192,13 @@ fun App() {
             // 图标与导航键同款单色字符、同字号、同留白，尺寸与外观和其它键完全一致。
             FocusTile(
                 onClick = { casualListen() },
-                modifier = Modifier.width(108.dp),
+                modifier = Modifier
+                    .width(108.dp)
+                    .focusRequester(railReqs[0])
+                    .focusProperties {
+                        up = FocusRequester.Cancel
+                        down = railReqs[1]
+                    },
                 shape = RoundedCornerShape(12.dp),
                 background = androidx.compose.ui.graphics.Color.Transparent,
                 scaleOnFocus = false,
@@ -191,7 +209,7 @@ fun App() {
                     color = TextDim,
                 )
             }
-            Rail.entries.forEach { rail ->
+            Rail.entries.forEachIndexed { index, rail ->
                 val selected = when (rail) {
                     Rail.Home -> current is Dest.Home
                     Rail.Search -> current is Dest.Search
@@ -214,7 +232,19 @@ fun App() {
                             },
                         )
                     },
-                    modifier = Modifier.width(108.dp),
+                    modifier = Modifier
+                        .width(108.dp)
+                        .focusRequester(railReqs[index + 1])
+                        // 侧栏自成一条竖向链：不显式接的话，几何导航在「推荐」按↓就会直接
+                        // 跳到右下方那条迷你播放条，中间几个入口全靠运气才按得到
+                        .focusProperties {
+                            up = if (index == 0) railReqs[0] else railReqs[index]
+                            down = if (index == Rail.entries.lastIndex) {
+                                FocusRequester.Cancel
+                            } else {
+                                railReqs[index + 2]
+                            }
+                        },
                     shape = RoundedCornerShape(12.dp),
                     background = if (selected) AccentDim else androidx.compose.ui.graphics.Color.Transparent,
                     // 选中项拿到焦点时保持绿色底，不换成灰色，选中/未选中观感和其它键一致
@@ -289,7 +319,11 @@ fun App() {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.width(20.dp))
-                    ActionButton(if (state.playing) "⏸" else "▶", { PlayerEngine.toggle() })
+                    ActionButton(
+                        if (state.playing) "⏸" else "▶",
+                        { PlayerEngine.toggle() },
+                        modifier = Modifier.focusProperties { left = railReqs[0] },
+                    )
                     Spacer(Modifier.width(10.dp))
                     ActionButton("打开播放页", { showMvPlayer = false; showPlayer = true })
                 }
