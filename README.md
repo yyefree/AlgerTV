@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.28.0-orange)
+![version](https://img.shields.io/badge/version-2.28.2-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -190,6 +190,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.28.2 | 离线识别准确率专项：加 282 条热词表（22 条指令 + 84 位歌手 + 176 首歌名）、解码换 modified_beam_search、解码前加滑动峰值自动增益、每句话 PCM 落盘供诊断；干净语音 CER 20.1%→5.5%，加噪 24.4%→9.1%，小音量 63%→14.6% |
 | 2.28.0 | 离线语音识别独立成「语音助手」：`LocalVoice`（识别）→ `VoiceAssistant`（会话/展示/分发）→ `VoiceCommands`（执行）三层解耦，说话时半透明浮层实时显示识别文字，说完 2.6 秒自动收起；小智的文本也走同一块浮层 |
 | 2.27.0 | 一轮代码审查：直连搜索结果按源轮转（Audius 不再被挤掉）、直链缓存加 30 分钟 TTL 并支持失效、Audius 重启后自动找回 base58 id、取流各段各带预算（兜底不再被 45s 的聚合超时吃掉）、修掉语音取词把「后来」削成「后」的单字误删、歌词空行过滤、下载覆盖改为可回滚 |
 | 2.26.0 | 梦幻曲线改成纯装饰动画（10 fps，不再读音频电平，也不再占 Visualizer），播放页每秒重绘从约 37 帧降到约 20 帧；顺带把频谱采样降到 10 Hz、修掉「LRC 全空行」时摆满一屏「♪」占位的问题 |
@@ -246,3 +247,5 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 ## 免责声明
 
 本项目仅用于个人学习与自用设备的界面 / 播放技术验证，不提供、不存储任何音频内容；所有曲目数据来自第三方公开接口，版权归各唱片公司与权利人所有。请勿用于商业用途，下载内容请于 24 小时内删除。
+
+
