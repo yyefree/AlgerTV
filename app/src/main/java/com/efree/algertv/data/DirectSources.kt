@@ -55,7 +55,9 @@ object DirectSources {
 
     private val client get() = BuiltinSource.http
 
-    private val urlCache = ConcurrentHashMap<Long, String>()
+    // 直链带签名/时效，必须记时间戳：早先这里是永久缓存，过一阵再播同一首会直接 403
+    private val urlCache = ConcurrentHashMap<Long, Pair<String, Long>>()
+    private const val URL_TTL_MS = 30 * 60 * 1000L
     private val audiusIds = ConcurrentHashMap<Long, String>()
 
     /** 这个 id 是不是直连源编出来的 */
@@ -111,7 +113,31 @@ object DirectSources {
             async { safeSearch("Jamendo", q, limit) { k, n -> jamendoSearch(k, n) } },
             async { safeSearch("Audius", q, limit) { k, n -> audiusSearch(k, n) } },
         )
-        jobs.awaitAll().flatten().take(limit.coerceAtLeast(1) * 2)
+        interleave(jobs.awaitAll(), limit.coerceAtLeast(1) * 2)
+    }
+
+    /**
+     * 按源轮流取一条，而不是「把四个列表拼起来再截断」。
+     *
+     * 拼接法的坑：酷我一次就给满 30 条，加上 5sing、Jamendo 早就超过 take 的上限，
+     * 排在最后的 Audius 会被整段砍掉——日志里它明明「命中 30 首」，界面上却一条都没有。
+     */
+    private fun interleave(groups: List<List<Song>>, cap: Int): List<Song> {
+        val out = ArrayList<Song>(cap)
+        var round = 0
+        while (out.size < cap) {
+            var picked = false
+            for (group in groups) {
+                if (round < group.size) {
+                    out += group[round]
+                    picked = true
+                    if (out.size >= cap) break
+                }
+            }
+            if (!picked) break
+            round++
+        }
+        return out
     }
 
     /** 单源失败只丢它自己，但要把原因记下来，不然界面上就是「什么都没有」查不出是谁挂了 */
@@ -155,7 +181,10 @@ object DirectSources {
         resolve(Song(id = id, name = "", artist = "", album = "", cover = null, durationMs = 0))
 
     suspend fun resolve(song: Song): String? {
-        urlCache[song.id]?.let { return it }
+        urlCache[song.id]?.let { (cached, at) ->
+            if (System.currentTimeMillis() - at < URL_TTL_MS) return cached
+            urlCache.remove(song.id)
+        }
         val url = when (kindOf(song.id)) {
             "kuwo" -> kuwoUrl((song.id - KUWO).toString())
             "jamendo" -> jamendoUrl((song.id - JAMENDO).toString())
@@ -163,13 +192,34 @@ object DirectSources {
                 val n = song.id - FIVESING
                 fiveSingUrl((n / 4).toString(), FIVESING_TYPES[(n % 4).toInt().coerceIn(0, 2)])
             }
-            "audius" -> audiusIds[song.id]?.let {
-                "https://api.audius.co/v1/tracks/$it/stream?app_name=AlgerTV"
-            }
+            // Audius 的真实 id 是 base58 串，只能存在内存 map 里。
+            // App 重启后（最近播放、下载记录、恢复的队列都会重新走这条路）map 是空的，
+            // 这时拿「歌名 + 歌手」回搜一次把 id 找回来，否则这首会永远放不出来。
+            "audius" -> audiusIds[song.id]?.let { audiusStream(it) }
+                ?: audiusRelookup(song)?.let { audiusStream(it) }
             else -> null
         }
-        if (!url.isNullOrBlank()) urlCache[song.id] = url
+        if (!url.isNullOrBlank()) urlCache[song.id] = url to System.currentTimeMillis()
         return url
+    }
+
+    /** 播放出错时把这首的直链作废，下次重新去上游签一条新的 */
+    fun invalidate(id: Long) {
+        urlCache.remove(id)
+    }
+
+    private fun audiusStream(trackId: String): String =
+        "https://api.audius.co/v1/tracks/$trackId/stream?app_name=AlgerTV"
+
+    private suspend fun audiusRelookup(song: Song): String? {
+        if (song.name.isBlank()) return null
+        val keyword = listOf(song.name, song.artist.substringBefore(" / ")).joinToString(" ").trim()
+        val rows = runCatching { audiusSearch(keyword, 10) }.getOrDefault(emptyList())
+        val hit = rows.firstOrNull { it.name == song.name } ?: rows.firstOrNull() ?: return null
+        val real = audiusIds[hit.id] ?: return null
+        audiusIds[song.id] = real
+        Log.i(TAG, "Audius 重连：${song.name} -> $real")
+        return real
     }
 
     suspend fun lyric(id: Long): Pair<String, String> {
@@ -215,12 +265,17 @@ object DirectSources {
             .filter { it.groupValues[1] in wanted }
             .map { Triple(it.groupValues[1], it.groupValues[2], it.range.first) }
             .toList()
-        return kuwoAnchor.findAll(text).map { anchor ->
-            val at = anchor.range.first
+        val anchors = kuwoAnchor.findAll(text).map { it.range.first }.toList()
+        return anchors.mapIndexed { index, at ->
+            // 每条记录的取值范围用「相邻锚点的中点」切开：原来统一 ±2000 会把
+            // 邻居的字段吃进来，某条恰好没有 DURATION 时就会拿到别人的时长，
+            // 被误判成 10 秒试听片而整首丢掉
+            val lo = if (index == 0) at - 2000 else (anchors[index - 1] + at) / 2
+            val hi = if (index == anchors.lastIndex) at + 2000 else (at + anchors[index + 1]) / 2
             val best = HashMap<String, String>()
             val bestDist = HashMap<String, Int>()
             for ((key, value, pos) in fields) {
-                if (pos < at - 2000 || pos > at + 2000) continue
+                if (pos < lo || pos > hi) continue
                 val dist = Math.abs(pos - at)
                 val prev = bestDist[key]
                 if (prev == null || dist < prev) {
@@ -237,7 +292,7 @@ object DirectSources {
         var s = Regex("""\\u([0-9a-fA-F]{4})""").replace(raw) {
             it.groupValues[1].toInt(16).toChar().toString()
         }
-        s = s.replace("\\&", "&").replace("\\/", "/")
+        s = s.replace("\\&", "&").replace("\\/", "/").replace("\\'", "'")
         return s
     }
 

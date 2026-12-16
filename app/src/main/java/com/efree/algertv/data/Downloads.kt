@@ -38,7 +38,11 @@ object Downloads {
                     if (it.length in 2..4) it else "mp3"
                 }
                 val dir = LocalMusic.downloadedDir(context)
-                val file = File(dir, "$safeName.$ext")
+                var file = File(dir, "$safeName.$ext")
+                // 同歌手同歌名但其实是另一个版本（live / remix / 不同专辑）时别互相覆盖
+                if (file.exists() && list().none { it.filePath == file.absolutePath && it.id == song.id }) {
+                    file = File(dir, "$safeName-${song.id}.$ext")
+                }
                 // 先写 .part，成功后再改名覆盖。直接写目标文件的话，这次失败会把上一版好文件删掉
                 val part = File(dir, "$safeName.$ext.part")
                 target = part
@@ -62,9 +66,19 @@ object Downloads {
                     }
                 }
                 if (part.length() <= 0L) error("下载失败：文件为空")
-                if (file.exists()) file.delete()
-                if (!part.renameTo(file)) error("下载失败：写入存储失败")
+                // 覆盖时先把旧的挪开：万一 rename 失败，好版本还能回滚，
+                // 不能像以前那样先 delete 再 rename——rename 失败就两头空
+                val old = if (file.exists()) {
+                    val bak = File(dir, "old-${System.nanoTime()}.tmp")
+                    if (file.renameTo(bak)) bak else null
+                } else null
+                if (!part.renameTo(file)) {
+                    old?.renameTo(file)
+                    error("下载失败：写入存储失败")
+                }
+                old?.delete()
                 target = null
+                onProgress(100)
                 val record = DownloadRecord(
                     id = song.id,
                     name = song.name,

@@ -60,7 +60,7 @@ object PlayerEngine {
      * 取流的整体时间预算。内置节点自己还有重试，超时太久会让切歌一直停在「解析中…」：
      * 长测里网易云抽风时单首曾空转约 40 秒才跳过，现在收到 12s（正常取流 1~2s 就回来了）。
      */
-    private const val URL_TIMEOUT_MS = 12_000L
+    private const val URL_TIMEOUT_MS = 15_000L
 
     /** 公开电台多数按 UA 做拦截，默认 UA 会被 403 */
     private const val BROWSER_UA =
@@ -170,8 +170,11 @@ object PlayerEngine {
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                    // 直链可能已经过期：清掉这条缓存，后面的重试/换源会重新问一次接口
-                    _state.value.song?.id?.let { com.efree.algertv.data.BuiltinSource.invalidateUrl(it) }
+                    // 直链可能已经过期：两边的缓存的都要清，后面的重试/换源才会重新问一次接口
+                    _state.value.song?.id?.let {
+                        com.efree.algertv.data.BuiltinSource.invalidateUrl(it)
+                        com.efree.algertv.data.DirectSources.invalidate(it)
+                    }
                     // 自动连播里某首起播就失败（直链过期 / 403 / CDN 掐流）：
                     // 和「取流失败」保持同一套行为——跳过，而不是让整个队列停在这一首。
                     if (currentIsAuto && errorChain < 3 && hasNext()) {

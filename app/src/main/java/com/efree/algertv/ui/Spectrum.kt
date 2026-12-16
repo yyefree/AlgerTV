@@ -87,6 +87,9 @@ object AudioLevels {
             peak[i] = 0f
             floor[i] = 0f
         }
+        // 电平也一起清掉：不然换歌/重进播放页时，新会话收到第一帧之前
+        // 界面会把上一首的柱高再画一遍（看着像卡住了）
+        _levels.value = FloatArray(BAR_COUNT)
     }
 
     private fun attach(sessionId: Int) {

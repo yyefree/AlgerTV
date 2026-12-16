@@ -12,6 +12,9 @@ object Lrc {
             val matches = timeTag.findAll(line).toList()
             if (matches.isEmpty()) return@forEach
             val text = line.substring(matches.last().range.last + 1).trim()
+            // 有时间戳但没文字的「空行」不当作歌词：它会让播放页多出一堆 ♪ 占位，
+            // 也会把「当前句」定位卡在一个什么都不显示的空行上
+            if (text.isEmpty()) return@forEach
             matches.forEach { m ->
                 val min = m.groupValues[1].toLongOrNull() ?: return@forEach
                 val sec = m.groupValues[2].toLongOrNull() ?: return@forEach

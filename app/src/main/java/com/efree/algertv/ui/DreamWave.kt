@@ -10,7 +10,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -18,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlinx.coroutines.delay
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -41,20 +41,12 @@ fun DreamWave(modifier: Modifier = Modifier) {
     val paths = remember { List(3) { Path() } }
 
     LaunchedEffect(Unit) {
-        var last = 0L
-        var frame = 0
+        // 用 delay 而不是 withFrameNanos：画面本来只要 10 fps，
+        // 没必要把主线程每帧都唤醒一次（60 Hz 唤醒只为每 6 次做一点事，纯浪费电）
         while (true) {
-            withFrameNanos { now ->
-                frame++
-                // 线本来就走得慢，10 fps 看起来完全一致，重绘次数降到 1/6
-                if (frame % 6 == 0) {
-                    if (last != 0L) {
-                        time += ((now - last) / 1_000_000_000f * 6f).coerceIn(0f, 0.35f)
-                        if (time > 1000f) time = 0f
-                    }
-                }
-                last = now
-            }
+            delay(100)
+            time += 0.1f
+            if (time > 1000f) time = 0f
         }
     }
 

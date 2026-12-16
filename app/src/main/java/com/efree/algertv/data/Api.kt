@@ -2,6 +2,7 @@ package com.efree.algertv.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -99,16 +100,23 @@ object Api {
                 if (it.isNotBlank()) return it
             }
         }
-        val primary = runCatching { BuiltinSource.resolveUrl(song) }.getOrNull()
+        // 每一步都自己带预算：外层总预算只有十几秒，原来聚合接口能一路吃满 45s 的
+        // callTimeout，等轮到直连兜底时早就被外层掐断了，兜底等于白写
+        val primary = withTimeoutOrNull(7_000) {
+            runCatching { BuiltinSource.resolveUrl(song) }.getOrNull()
+        }
         if (!primary.isNullOrBlank()) return primary
         if (Settings.apiBase.isNotBlank()) {
-            runCatching { CustomApi.songUrl(song.id) }.getOrNull()?.let { return it }
+            withTimeoutOrNull(2_000) { runCatching { CustomApi.songUrl(song.id) }.getOrNull() }
+                ?.let { return it }
         }
         // 聚合接口拿不到（限流 / 挂站 / 没版权）时，拿「歌名 歌手」去直连源换一条直链。
         // 这是限流窗口里唯一还能出声的路。
         val keyword = listOf(song.name, song.artist.substringBefore(" / ")).filter { it.isNotBlank() }
             .joinToString(" ")
-        return runCatching { DirectSources.resolveByKeyword(keyword) }.getOrNull()
+        return withTimeoutOrNull(5_500) {
+            runCatching { DirectSources.resolveByKeyword(keyword) }.getOrNull()
+        }
     }
 
     suspend fun lyric(id: Long): Pair<String, String> {

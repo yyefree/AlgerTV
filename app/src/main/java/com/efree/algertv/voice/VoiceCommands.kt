@@ -43,21 +43,55 @@ object VoiceCommands {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** 从「播放周杰伦的稻香」里抠出可搜索的关键词（长词优先，避免半截残字） */
-    private val noise = listOf(
-        "播放一下", "播放", "放一下", "放一首", "放首", "放个", "来一首", "来首", "来点",
-        "我要听", "我想听", "想听", "帮我", "给我", "点一首", "点歌", "点播", "唱一首", "唱个",
-        "一首", "歌曲", "音乐", "视频", "吧", "呢", "一下", "放", "来", "的", "歌",
+    /**
+     * 只在句首剥离的动词/客套短语，长的在前。
+     * 这里绝不能放单字（放/来/歌/的）：早先就是全局 replace 单字，
+     * 「后来」被削成「后」、「情歌」被削成「情」，整首歌就点错了。
+     */
+    private val prefixNoise = listOf(
+        "麻烦播放一下", "麻烦", "请播放", "帮我播放", "帮我点一首", "随便来一首",
+        "播放一下", "播放", "放一下", "放一首", "放首", "放个",
+        "来一首", "来首", "再来一首", "来点",
+        "我要听", "我想听", "想听", "给我", "帮我",
+        "点一首", "点首歌", "点歌", "点播", "唱一首", "唱个",
+    )
+
+    /** 只在句尾剥离的语气/类别词 */
+    private val suffixNoise = listOf(
+        "这首歌", "这首", "歌曲", "音乐", "一首", "谢谢", "一下", "吧", "呢", "哈", "哦", "呀",
     )
 
     fun clean(text: String?): String {
         var t = text?.trim().orEmpty()
         if (t.isEmpty()) return ""
-        // 先把 MV / 视频 这类修饰词摘掉，再去掉客套话，否则搜索词会带上它们
+        // 先把 MV / 视频 这类修饰词摘掉，否则搜索词会带上它们
         t = t.replace(Regex("(?i)mv"), " ")
             .replace("视频", " ")
             .replace("画面", " ")
-        noise.sortedByDescending { it.length }.forEach { t = t.replace(it, " ") }
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        var trimmed = true
+        while (trimmed) {
+            trimmed = false
+            for (w in prefixNoise) {
+                if (t.startsWith(w) && t.length > w.length) {
+                    t = t.removePrefix(w).trim()
+                    trimmed = true
+                }
+            }
+        }
+        trimmed = true
+        while (trimmed) {
+            trimmed = false
+            for (w in suffixNoise) {
+                if (t.endsWith(w) && t.length > w.length) {
+                    t = t.removeSuffix(w).trim()
+                    trimmed = true
+                }
+            }
+        }
+        // 「周杰伦的稻香」→「周杰伦 稻香」；前段太短的（夜的第七章、我的天空）保持原样
+        t = Regex("([\\u4e00-\\u9fa5A-Za-z0-9]{2,})的").replace(t) { it.groupValues[1] + " " }
         return t.replace(Regex("\\s+"), " ").trim()
     }
 
@@ -212,7 +246,7 @@ object VoiceCommands {
                 t.equals(k, true) -> 9
                 t.startsWith(k, true) -> 7
                 t.contains(k, true) -> 5
-                k.contains(t, true) && t.length >= 2 -> 4
+                k.contains(t, true) && t.length >= 2 -> 2
                 else -> 0
             }
             if (s > best) best = s
