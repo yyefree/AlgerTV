@@ -160,6 +160,8 @@ object PlayerEngine {
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    // 直链可能已经过期：清掉这条缓存，后面的重试/换源会重新问一次接口
+                    _state.value.song?.id?.let { com.efree.algertv.data.BuiltinSource.invalidateUrl(it) }
                     // 自动连播里某首起播就失败（直链过期 / 403 / CDN 掐流）：
                     // 和「取流失败」保持同一套行为——跳过，而不是让整个队列停在这一首。
                     if (currentIsAuto && errorChain < 3 && hasNext()) {

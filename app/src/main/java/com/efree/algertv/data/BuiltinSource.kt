@@ -27,9 +27,10 @@ import kotlin.random.Random
  * （实测约 3 成请求失败：网关后面多台后端里有一台挂了，重试基本都能命中好的一台）。
  * 所以这里做了两件事：
  *  1. 每个请求自动重试 [MAX_TRY] 次，退避 250/500/1000ms + 随机抖动，5xx、429、超时、断连都重试；
- *  2. 主接口整片失败时，切到备用实例（Meting 协议）兜底。备用实例的曲目直接带可播放地址
- *     和封面地址（带 auth 串），解析时顺手记进 [urlCache] / [lrcCache]，后续取流、取歌词
- *     先查缓存，省一次网络往返。
+ *  2. 主接口整片失败时，切到备用实例（Meting 协议）兜底。
+ *
+ * 备用实例给的 id 是合成出来的（[FAKE_ID_BASE] 起），只能当「歌名 + 歌手」的线索用，
+ * 取流一律回网易云搜同款；直链缓存带 30 分钟有效期，过期不再复用。
  */
 object BuiltinSource {
     const val BASE = "https://music-api.gdstudio.xyz/api.php"
@@ -70,20 +71,41 @@ object BuiltinSource {
         .retryOnConnectionFailure(true)
         .build()
 
-    /** 备用实例给的直链（带 auth 串），避免取流再走一次主接口 */
-    private val urlCache = ConcurrentHashMap<Long, String>()
-    private val lrcCache = ConcurrentHashMap<Long, String>()
+    /**
+     * 备用实例给酷狗这类非数字 id 时，会按哈希合成一个 id。这类 id 在网易云自己的接口里并不存在，
+     * 拿去请求只会白等几轮重试，所以留个水位线判断。
+     */
+    private const val FAKE_ID_BASE = 9_000_000_000L
+
+    private fun isFakeId(id: Long): Boolean = id >= FAKE_ID_BASE
+
+    /** 缓存的值 + 写入时刻：网易云直链带时效，过期再取流必然失败 */
+    private class Cached(val value: String, val at: Long)
+
+    /** 直链有效期按 30 分钟算，宁可多取一次也别拿过期链接去播 */
+    private const val CACHE_TTL_MS = 30 * 60 * 1000L
+
+    private val urlCache = ConcurrentHashMap<Long, Cached>()
 
     private fun putUrl(id: Long, url: String) {
         if (id <= 0 || url.isBlank()) return
         if (urlCache.size > 600) urlCache.clear()
-        urlCache[id] = url
+        urlCache[id] = Cached(url, System.currentTimeMillis())
     }
 
-    private fun putLrc(id: Long, url: String) {
-        if (id <= 0 || url.isBlank()) return
-        if (lrcCache.size > 600) lrcCache.clear()
-        lrcCache[id] = url
+    /** 取缓存，顺手把过期的清掉 */
+    private fun cachedUrl(id: Long): String? {
+        val c = urlCache[id] ?: return null
+        if (System.currentTimeMillis() - c.at > CACHE_TTL_MS) {
+            urlCache.remove(id)
+            return null
+        }
+        return c.value
+    }
+
+    /** 取流失败时清掉这条缓存，下次会重新问一次接口 */
+    fun invalidateUrl(id: Long) {
+        urlCache.remove(id)
     }
 
     /** 网易云官方榜单 id 是长期稳定的，直接内置 */
@@ -220,7 +242,7 @@ object BuiltinSource {
         val raw = idInUrl.find(url)?.groupValues?.get(1)?.takeIf { it != "undefined" }
             ?: idInUrl.find(lrc)?.groupValues?.get(1)?.takeIf { it != "undefined" }
             ?: return null
-        val id = raw.toLongOrNull() ?: (9_000_000_000L + (raw.hashCode().toLong() and 0x3FFFFFFFL))
+        val id = raw.toLongOrNull() ?: (FAKE_ID_BASE + (raw.hashCode().toLong() and 0x3FFFFFFFL))
         val server = serverInUrl.find(url)?.groupValues?.get(1)
         if (server != null) idSource[id] = server
         return Song(
@@ -357,7 +379,10 @@ object BuiltinSource {
     }
 
     suspend fun songUrl(id: Long): String? {
-        urlCache[id]?.takeIf { it.isNotBlank() }?.let { return it }
+        cachedUrl(id)?.let { return it }
+        // 合成 id 在本库接口里不存在：直接放弃，让 resolveUrl 去网易云搜同款，
+        // 否则要为止打 3 个码率 × 每次 4 轮重试，画面就卡在「解析中」好几分钟
+        if (isFakeId(id)) return null
         val src = idSource[id] ?: return null
         for (br in listOf("320", "192", "128")) {
             val root = runCatching {
@@ -392,12 +417,14 @@ object BuiltinSource {
         // 兜底再试备用实例（目前多半 404，留着以防对面恢复）
         val fallback = runCatching { searchMeting(keyword, 3, "kugou") }.getOrDefault(emptyList())
         for (cand in fallback) {
-            urlCache[cand.id]?.takeIf { it.isNotBlank() }?.let { return it }
+            cachedUrl(cand.id)?.let { return it }
         }
         return null
     }
 
     suspend fun lyric(id: Long): Pair<String, String> {
+        // 合成 id 既查不到主接口也查不到备用实例，连请求都不用发
+        if (isFakeId(id)) return "" to ""
         val src = idSource[id] ?: "netease"
         runCatching {
             val root = gd(mapOf("types" to "lyric", "source" to src, "id" to id.toString()))
@@ -406,8 +433,7 @@ object BuiltinSource {
         }.getOrNull()?.let { (lyric, trans) ->
             if (lyric.isNotBlank()) return lyric to trans
         }
-        // 主接口取不到，看备用实例有没有留过歌词地址
-        val lrcUrl = lrcCache[id] ?: return "" to ""
-        return runCatching { fetch(lrcUrl) }.getOrDefault("") to ""
+        // 备用实例的歌词接口 2026-12 起全线 404，不再留兜底请求
+        return "" to ""
     }
 }

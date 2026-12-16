@@ -699,3 +699,17 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
   - 「暂停」→ 按钮变「▶ 播放」、频谱归零；
   - 全程 `logcat | grep -ic 'wrong thread\|IllegalStateException'` = **0**。
 - **未改（留待后续，非阻塞）**：`Lrc.merge` 精确匹配可放宽 ±80ms、400ms 全量 state 导致的全局重组、频谱每帧重算 `Color.hsv`、`queue` 未 copy、`Math.random` 用法、seekBy 对直播流的语义。
+## 2.15.0 — 第二轮审查：备用源起播、缓存时效、播放页焦点
+
+第二轮扫的是上一轮没碰的部分（MainActivity / App / Components / Home / Search / Playlist / BuiltinSource / OpenSource / Downloads / LocalMusic / Settings / BridgeService），修掉四处会真实拖慢或误导用户的问题。
+
+- **备用实例的合成 id 不再空转**：主接口失败时走 Meting 备用实例，酷狗这类非数字 id 会被合成为 `9_000_000_000 + hash`。播放时原来会拿这个假 id 去打 `types=url`，必然失败，还要按三个码率各重试四轮 → 界面长时间卡在「解析中」。现在 `songUrl()` 见到合成 id 直接放弃，交给 `resolveUrl()` 回网易云搜同款；`lyric()` 同样跳过（合成 id 本来就没有歌词）。
+- **直链缓存加 30 分钟有效期**：`urlCache` 原来永不过期（只在超过 600 条时整体清空），隔一段时间再点同一首会拿到过期直链，表现为「莫名跳歌」。现在缓存带写入时刻，过期自动丢弃；`onPlayerError` 里再主动 `invalidateUrl()`，坏链下次会重新问接口。
+- **播放页焦点陷阱**：全屏浮层盖在上面时，下层（侧栏 + 各页面）原来仍可聚焦，遥控器方向键会把焦点挪到看不见的按钮上，确认键就误触（比如偷偷打开歌单）。现在 `showPlayer` 为真时给下层整棵加 `focusProperties { canFocus = false }`，底部按钮行同时把 `up`/`down` 都设成 `Cancel`。
+- **顶部提示合并 + 自动消失**：「解析中」「错误」「下载进度」原来三条都画在 `TopCenter + 24dp` 上互相覆盖，而且下载完成后的提示永不消失。现在合成一条（错误 > 下载 > 解析中），下载提示 4 秒后自动清掉。
+- 顺手删掉已经失效的死代码：`lrcCache` / `putLrc` / 备用实例歌词兜底请求（该接口 2026-12 起全线 404）。
+- **真机验证**（CM311-1A / Android 9 / vc32）：
+  - 语音点播「稻香」，主接口 kugou 仍返回 400 → 走备用实例搜到 30 首 → 合成 id `9495282694` → 12 秒内换源到网易云 `3381542797` 并出声（00:07/02:00，频谱在动），日志里没有任何针对合成 id 的取流请求；
+  - 播放页连按 ↓↓ / ↑↑↑：焦点始终停在「← 返回」绿框，不会跑到被盖住的页面上；
+  - 返回键正常退回首页，焦点回到侧栏；
+  - 全程无崩溃（日志里仅 OkHttp 在 Android 9 上探测 `java.lang.ClassValue` 的无害 info 噪音）。

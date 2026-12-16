@@ -67,6 +67,13 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
         }
     }
 
+    // 下载提示 4 秒后自己消失，别一直挂在屏幕上（下载中每更新一次进度会重新计时）
+    LaunchedEffect(downloadHint) {
+        if (downloadHint == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(4000)
+        downloadHint = null
+    }
+
     Box(Modifier.fillMaxSize().background(Bg)) {
         when {
             // 首次进入（还没有任何曲目）才整屏转圈；切歌时保留界面，只在顶部提示，避免整屏闪
@@ -77,39 +84,14 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
             else -> MessageBox("还没有在播放的内容")
         }
 
-        // 切歌时（已有曲目、正在取流）在顶部给个小提示
-        if (state.loading && state.error == null && (state.song != null || state.mv != null)) {
+        // 顶部只留一条状态提示（错误 > 下载 > 解析中），三块同位置叠着会互相盖住
+        val statusText: String? = state.error
+            ?: downloadHint
+            ?: "解析中…".takeIf { state.loading && (state.song != null || state.mv != null) }
+        statusText?.let { text ->
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.TopCenter) {
                 Text(
-                    text = "解析中…",
-                    color = TextMain,
-                    fontSize = 14.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SurfaceHi)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                )
-            }
-        }
-
-        // 顶部提示与错误
-        state.error?.let { err ->
-            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.TopCenter) {
-                Text(
-                    text = err,
-                    color = TextMain,
-                    fontSize = 14.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SurfaceHi)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                )
-            }
-        }
-        downloadHint?.let { hint ->
-            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.TopCenter) {
-                Text(
-                    text = hint,
+                    text = text,
                     color = TextMain,
                     fontSize = 14.sp,
                     modifier = Modifier
@@ -153,22 +135,25 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
                     .height(34.dp)
                     .background(SurfaceHi)
             )
-            // 这一行就是最底行，向上不再跳焦点，避免跑回被浮层盖住的左侧导航
-            val upNone = Modifier.focusProperties { up = FocusRequester.Cancel }
-            ActionButton("← 返回", onBack, modifier = Modifier.weight(1f).focusRequester(firstFocus).then(upNone), expand = true, fontSize = 14.sp)
-            ActionButton("⏮ 上一首", { PlayerEngine.prev() }, modifier = Modifier.weight(1f).then(upNone), expand = true, fontSize = 14.sp)
+            // 这一行就是最底行：上下都不再跳焦点，避免跑回被浮层盖住的左侧导航
+            val edgeNone = Modifier.focusProperties {
+                up = FocusRequester.Cancel
+                down = FocusRequester.Cancel
+            }
+            ActionButton("← 返回", onBack, modifier = Modifier.weight(1f).focusRequester(firstFocus).then(edgeNone), expand = true, fontSize = 14.sp)
+            ActionButton("⏮ 上一首", { PlayerEngine.prev() }, modifier = Modifier.weight(1f).then(edgeNone), expand = true, fontSize = 14.sp)
             val playing = state.playing
             ActionButton(
                 if (playing) "⏸ 暂停" else "▶ 播放",
                 { PlayerEngine.toggle() },
-                modifier = Modifier.weight(1.1f).then(upNone),
+                modifier = Modifier.weight(1.1f).then(edgeNone),
                 primary = true,
                 expand = true,
                 fontSize = 14.sp,
             )
-            ActionButton("⏭ 下一首", { PlayerEngine.next() }, modifier = Modifier.weight(1f).then(upNone), expand = true, fontSize = 14.sp)
-            ActionButton("« 10s", { PlayerEngine.seekBy(-10_000) }, modifier = Modifier.weight(0.9f).then(upNone), expand = true, fontSize = 14.sp)
-            ActionButton("10s »", { PlayerEngine.seekBy(10_000) }, modifier = Modifier.weight(0.9f).then(upNone), expand = true, fontSize = 14.sp)
+            ActionButton("⏭ 下一首", { PlayerEngine.next() }, modifier = Modifier.weight(1f).then(edgeNone), expand = true, fontSize = 14.sp)
+            ActionButton("« 10s", { PlayerEngine.seekBy(-10_000) }, modifier = Modifier.weight(0.9f).then(edgeNone), expand = true, fontSize = 14.sp)
+            ActionButton("10s »", { PlayerEngine.seekBy(10_000) }, modifier = Modifier.weight(0.9f).then(edgeNone), expand = true, fontSize = 14.sp)
             val song = state.song
             if (song != null && song.id > 0) {
                 ActionButton(
@@ -190,7 +175,7 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
                             }
                         }
                     },
-                    modifier = Modifier.weight(0.9f).then(upNone),
+                    modifier = Modifier.weight(0.9f).then(edgeNone),
                     expand = true,
                     fontSize = 14.sp,
                 )

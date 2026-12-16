@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +59,7 @@ private enum class Rail(val label: String, val glyph: String) {
     Settings("设置", "⚙"),
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun App() {
     val context = LocalContext.current
@@ -150,7 +152,14 @@ fun App() {
         }
     }
 
-    Row(Modifier.fillMaxSize().background(Bg)) {
+    // 播放页是全屏浮层：它盖在上面时必须把下层的焦点整棵关掉，
+    // 否则遥控器方向键会把焦点挪到看不见的按钮上，按确认就误触（偷偷打开歌单之类）
+    val railAndPages: Modifier = Modifier
+        .fillMaxSize()
+        .background(Bg)
+        .then(if (showPlayer) Modifier.focusProperties { canFocus = false } else Modifier)
+
+    Row(railAndPages) {
         // 左侧导航
         Column(
             modifier = Modifier
