@@ -36,7 +36,7 @@ object BuiltinSource {
     const val BASE = "https://music-api.gdstudio.xyz/api.php"
     private const val METING = "https://api.i-meto.com/meting/api"
     private const val UA = "AlgerTV/2.9"
-    private const val MAX_TRY = 4
+    private const val MAX_TRY = 3
     private const val TAG = "AlgerTVSrc"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -65,9 +65,9 @@ object BuiltinSource {
         .apply {
             tls?.let { (factory, tm) -> sslSocketFactory(factory, tm) }
         }
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .callTimeout(35, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(16, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -163,7 +163,9 @@ object BuiltinSource {
     // ---------------------------------------------------------------- 传输层
 
     /**
-     * 带重试的 GET：5xx / 429 / 超时 / 断连都重试；4xx（除 429）是请求本身的问题，直接报错。
+     * 带重试的 GET：5xx / 429 / 断连重试；4xx（除 429）是请求本身的问题，直接报错。
+     * 超时不重试——对面已经不说话，重排一遍只会让用户多等一个读超时，
+     * 快速失败才能尽早跳到下一首/下一个源。
      */
     private suspend fun fetch(url: String): String = withContext(Dispatchers.IO) {
         var lastError = "未知错误"
@@ -189,8 +191,8 @@ object BuiltinSource {
                 Log.w(TAG, "GET $url 被拒绝: ${e.message}")
                 throw e
             } catch (e: java.net.SocketTimeoutException) {
-                lastError = "网络超时"
-                Log.w(TAG, "GET $url 第 $attempt 次超时")
+                Log.w(TAG, "GET $url 超时，不再重试")
+                throw Api.ApiException("音源超时")
             } catch (e: java.io.IOException) {
                 lastError = "网络异常（${e.message ?: "连接失败"}）"
                 Log.w(TAG, "GET $url 第 $attempt 次失败: ${e.javaClass.simpleName}: ${e.message}", e)
@@ -395,9 +397,13 @@ object BuiltinSource {
         if (isFakeId(id)) return null
         val src = idSource[id] ?: return null
         for (br in listOf("320", "192", "128")) {
-            val root = runCatching {
-                gd(mapOf("types" to "url", "source" to src, "id" to id.toString(), "br" to br))
-            }.getOrNull() as? JsonObject ?: continue
+            // 超时 / 被拒是整条链路的问题，换个码率只会再等一轮超时，直接放弃交给上层换源
+            val root = try {
+                gd(mapOf("types" to "url", "source" to src, "id" to id.toString(), "br" to br)) as? JsonObject
+            } catch (e: Api.ApiException) {
+                Log.w(TAG, "取流 $id 失败（$br）: ${e.message}")
+                return null
+            } ?: continue
             val url = root.str("url")
             if (url.isNotBlank()) {
                 putUrl(id, url)
@@ -424,11 +430,7 @@ object BuiltinSource {
                 return it
             }
         }
-        // 兜底再试备用实例（目前多半 404，留着以防对面恢复）
-        val fallback = runCatching { searchMeting(keyword, 3, "kugou") }.getOrDefault(emptyList())
-        for (cand in fallback) {
-            cachedUrl(cand.id)?.let { return it }
-        }
+        // 备用实例的取流接口 2026-12 起全线 404，不再多打一轮请求拖慢切歌
         return null
     }
 

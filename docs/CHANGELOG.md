@@ -763,3 +763,20 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
   - 播放页底部 11 颗按钮一行铺满、下载按钮常驻，播放《ロックスタ一様 - ≠JOY》00:18/04:04，日文双语歌词正常；
   - logcat 无 FATAL / IllegalStateException。
   - 截图：`docs/screenshots/home-focus-2.19.0.png`。
+
+## 2.20.0 — 接入系统媒体会话（歌名/歌手终于可见）、取流超时收紧
+
+三项都来自 61 分钟连续播放长测（`soak.csv`，60 次采样）时暴露的问题，不是凭空加的。
+
+- **补上 MediaSession**：App 之前完全没建会话，`dumpsys media_session` 里只有一个 `state=0`、`metadata:size=0` 的空壳，屏保、系统媒体面板、蓝牙遥控都拿不到「正在播什么」。而 `media3-session:1.5.1` 早在依赖里躺着没被用过。现在播放器初始化时一并建会话，并挂 `sessionActivity` 指向主界面（从媒体面板点回来能直接进 App）。
+- **播放项带上元数据**：4 处 `MediaItem.fromUri(...)` 全部换成 `mediaItemOf(uri, title, artist, artwork)`，标题 / 歌手 / 封面进 `MediaMetadata`。只给 URI 的话，会话里只有一串链接。
+- **取流超时从 22 秒收到 12 秒**：长测里网易云抽风时单首「解析中」空转约 40 秒才跳过（`url` 与 `lyric` 各串行重试、每次读超时 20 秒）。现在读超时 20→8 秒、连接 12→6 秒、调用总时限 35→16 秒。
+- **超时不再重试**：对面已经不说话，重排队列只会让用户多等一个读超时。超时立即失败、立刻换源/跳下一首；5xx、429、断连仍按三次退避重试。
+- **一个码率失败即放弃**：`songUrl` 原来会拿 320/192/128 逐个试，遇到超时等于连续白等三轮，现在只要异常就返回 null，交给上层换源。
+- **去掉注定 404 的兜底**：备用实例的取流/搜索兜底 2026-12 起已全线 404，不再为它多打一轮请求。
+- **真机验证**（CM311-1A / Android 9 / vc37）：
+  - 起播《尘埃 - 王菲》后 `dumpsys media_session` 变为 `state=3`（PLAYING）、`metadata:size=10, description=尘埃, 王菲`、`active=true`、`controllers: 2`，媒体键接收器已注册；
+  - 前台按遥控器 NEXT，《尘埃》→《敷衍 - TC》，会话里的 description 同步更新；
+  - 播放页频谱、右侧歌词、底部一行按钮全部正常，logcat 无 FATAL；
+  - 已知边界：HOME 退到后台后媒体键不再响应——那需要 `MediaSessionService` + 前台通知，电视盒子上会多一条常驻通知，暂不做。
+  - 截图：`docs/screenshots/play-2.20.0.png`。

@@ -5,12 +5,14 @@ import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
 import com.efree.algertv.data.Api
 import com.efree.algertv.data.LyricLine
 import com.efree.algertv.data.MvItem
@@ -54,9 +56,11 @@ enum class PlayMode(val label: String, val glyph: String) {
 }
 
 object PlayerEngine {
-    /** 取流（解析直链）的超时上限，超时按本次失败处理并继续往下走 */
-    // 内置音源现在自带 4 次重试（退避 250/500/1000ms），12s 常常不够它重试完，给到 22s
-    private const val URL_TIMEOUT_MS = 22_000L
+    /**
+     * 取流的整体时间预算。内置节点自己还有重试，超时太久会让切歌一直停在「解析中…」：
+     * 长测里网易云抽风时单首曾空转约 40 秒才跳过，现在收到 12s（正常取流 1~2s 就回来了）。
+     */
+    private const val URL_TIMEOUT_MS = 12_000L
 
     /** 公开电台多数按 UA 做拦截，默认 UA 会被 403 */
     private const val BROWSER_UA =
@@ -67,6 +71,12 @@ object PlayerEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var exo: ExoPlayer? = null
     private var tickerJob: Job? = null
+
+    /**
+     * 系统媒体会话：屏保、系统媒体面板、蓝牙遥控的媒体键都靠它拿到「正在播什么」。
+     * 以前完全没建，`dumpsys media_session` 里是 state=0、metadata 全空。
+     */
+    private var mediaSession: MediaSession? = null
 
     /** 点播序号：取流是异步的，用它识别「这次请求是否已被更晚的点击取代」 */
     private var playSeq = 0
@@ -185,9 +195,49 @@ object PlayerEngine {
             })
         }
         exo = p
+        // 会话跟着播放器一起建：没有它，屏保/媒体面板到手的是空 metadata，媒体键也没处落
+        if (mediaSession == null) {
+            mediaSession = runCatching {
+                val builder = MediaSession.Builder(appContext, p)
+                sessionPendingIntent()?.let { builder.setSessionActivity(it) }
+                builder.build()
+            }.onFailure { Log.w("AlgerTV", "MediaSession 创建失败: ${it.message}") }.getOrNull()
+        }
         startTicker()
         return p
     }
+
+    /** 从媒体面板/屏保点回来时落到主界面 */
+    private fun sessionPendingIntent(): android.app.PendingIntent? = runCatching {
+        val intent = android.content.Intent(appContext, com.efree.algertv.MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        android.app.PendingIntent.getActivity(
+            appContext,
+            0,
+            intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
+    }.getOrNull()
+
+    /**
+     * 带元数据的播放项。只给 URI 的话，系统媒体会话里只有一串链接，
+     * 屏保和媒体面板显示不出歌名歌手封面。
+     */
+    private fun mediaItemOf(
+        uri: android.net.Uri,
+        title: String,
+        artist: String,
+        artwork: String?,
+    ): MediaItem = MediaItem.Builder()
+        .setUri(uri)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .apply { if (!artwork.isNullOrBlank()) setArtworkUri(android.net.Uri.parse(artwork)) }
+                .build(),
+        )
+        .build()
 
     fun getPlayer(): ExoPlayer = player()
 
@@ -287,7 +337,7 @@ object PlayerEngine {
                 }
                 autoChain = 0
                 val p = player()
-                p.setMediaItem(MediaItem.fromUri(url))
+                p.setMediaItem(mediaItemOf(android.net.Uri.parse(url), song.name, song.artist, song.cover))
                 p.prepare()
                 p.playWhenReady = true
                 _state.update { it.copy(loading = false, playing = true, error = null) }
@@ -324,7 +374,7 @@ object PlayerEngine {
                     return@runCatching
                 }
                 val p = player()
-                p.setMediaItem(MediaItem.fromUri(url))
+                p.setMediaItem(mediaItemOf(android.net.Uri.parse(url), mv.name, mv.artist, mv.cover))
                 p.prepare()
                 p.playWhenReady = true
                 _state.update { it.copy(videoUrl = url, loading = false, playing = true) }
@@ -369,7 +419,7 @@ object PlayerEngine {
             }
         }
         val p = player()
-        p.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))
+        p.setMediaItem(mediaItemOf(android.net.Uri.fromFile(file), title, artist, null))
         p.prepare()
         p.playWhenReady = true
     }
@@ -408,7 +458,7 @@ object PlayerEngine {
                     return@runCatching
                 }
                 val p = player()
-                p.setMediaItem(MediaItem.fromUri(url))
+                p.setMediaItem(mediaItemOf(android.net.Uri.parse(url), t.title, t.subtitle, t.cover))
                 p.prepare()
                 p.playWhenReady = true
                 _state.update { it.copy(loading = false, playing = true, error = null) }
@@ -521,6 +571,9 @@ object PlayerEngine {
 
     fun release() {
         tickerJob?.cancel()
+        // 先断会话再放播放器：反过来的话会话会短暂挂在一个已释放的 player 上
+        runCatching { mediaSession?.release() }
+        mediaSession = null
         exo?.release()
         exo = null
         // 会话已经释放，别让频谱继续挂在一个死掉的 session 上
