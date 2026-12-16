@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.17.0-orange)
+![version](https://img.shields.io/badge/version-2.18.0-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -179,6 +179,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.18.0 | 直链缓存满 600 条时改为淘汰最旧的四分之一（不再整体清空，保住刚取到的有效直链）；国外免费音源（发现页）4xx 不再盲目重试，5xx/429/网络异常才退避重试
 | 2.17.0 | 歌词栏可用遥控器 ↑↓ 手动翻词（翻动后 8 秒内不自动跟随，翻到头按 ↓ 回到底部按钮行）；下载改为写 .part 后改名，失败不再误删此前同名成功文件；MV 浮层收起时解绑 PlayerView
 | 2.16.0 | 搜索改为可取消 + 25 秒总时限（切 tab、点热词不再叠任务，超时给明确提示而不是无限「搜索中」）；修内置模式下热门搜索词永远空白的问题（10 个内置热词现在开箱可用）
 | 2.15.0 | 第二轮代码审查：备用实例的合成 id 不再拿去做注定失败的取流请求（原来要白等三个码率 × 四轮重试），直链缓存加 30 分钟有效期并在播放出错时主动失效，播放页全屏浮层给下层加焦点隔离（方向键不再跑进看不见的按钮），顶部提示合并成一条且 4 秒自动消失

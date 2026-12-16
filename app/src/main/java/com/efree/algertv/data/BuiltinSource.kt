@@ -87,10 +87,20 @@ object BuiltinSource {
 
     private val urlCache = ConcurrentHashMap<Long, Cached>()
 
+    private const val CACHE_MAX = 600
+
     private fun putUrl(id: Long, url: String) {
         if (id <= 0 || url.isBlank()) return
-        if (urlCache.size > 600) urlCache.clear()
+        if (urlCache.size >= CACHE_MAX) evictOldest()
         urlCache[id] = Cached(url, System.currentTimeMillis())
+    }
+
+    /** 满了淘汰最旧的四分之一，别整体清空——清空等于把刚取到的好链接全扔掉 */
+    private fun evictOldest() {
+        urlCache.entries
+            .sortedBy { it.value.at }
+            .take((CACHE_MAX / 4).coerceAtLeast(1))
+            .forEach { urlCache.remove(it.key) }
     }
 
     /** 取缓存，顺手把过期的清掉 */

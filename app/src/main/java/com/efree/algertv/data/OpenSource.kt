@@ -74,15 +74,19 @@ object OpenSource {
     private suspend fun get(url: String, tryCount: Int = 3): String = withContext(Dispatchers.IO) {
         var last: String = "未知错误"
         for (i in 1..tryCount) {
+            // 4xx（除 429）是确定性拒绝：参数不对或接口不认，重试只会白等两轮
+            var fatal = false
             try {
                 client.newCall(Request.Builder().url(url).header("User-Agent", UA).build()).execute().use { r ->
                     val body = r.body?.string().orEmpty()
                     if (r.isSuccessful && body.isNotBlank() && !body.startsWith("<")) return@withContext body
                     last = if (r.isSuccessful) "返回为空" else "HTTP ${r.code}"
+                    fatal = !r.isSuccessful && r.code in 400..499 && r.code != 429
                 }
             } catch (e: Exception) {
                 last = e.message ?: e.javaClass.simpleName
             }
+            if (fatal) break
             kotlinx.coroutines.delay(300L * i)
         }
         throw Api.ApiException(last)
