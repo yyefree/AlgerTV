@@ -37,6 +37,9 @@ object VoiceCommands {
 
     const val ACTION_PLAY = "com.efree.algertv.action.VOICE_PLAY"
     const val ACTION_CMD = "com.efree.algertv.action.VOICE_CMD"
+
+    /** 只把一段文本交给语音助手浮层显示（外部识别器 / 自动化调试用），不影响播放 */
+    const val ACTION_TEXT = "com.efree.algertv.action.VOICE_TEXT"
     const val EXTRA_KW = "kw"
     const val EXTRA_KIND = "kind"
     const val EXTRA_CMD = "cmd"

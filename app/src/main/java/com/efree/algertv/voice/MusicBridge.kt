@@ -109,6 +109,8 @@ object MusicBridge {
 
     private fun dispatch(ctx: Context, raw: String) {
         val text = raw.trim()
+        // 小智的识别在它自己那边做，但文字照样丢给助手浮层：一条链路、一种观感
+        VoiceAssistant.showExternal(text)
         CMD_KEYS.firstOrNull { text.contains(it.first) }?.let { (_, cmd) ->
             Log.i(TAG, "小智 → 控制指令 $cmd")
             VoiceCommands.handle(ctx, VoiceCommands.ACTION_CMD, null, null, cmd)

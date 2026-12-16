@@ -306,6 +306,9 @@ fun App() {
             )
         }
     }
+
+    // 语音助手浮层压在最上层：播放页打开时说话，字幕也要看得见
+    VoiceOverlay()
 }
 
 private fun findActivity(ctx: android.content.Context?): android.app.Activity? {

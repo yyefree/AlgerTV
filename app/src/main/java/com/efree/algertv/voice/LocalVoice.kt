@@ -45,6 +45,9 @@ object LocalVoice {
     private const val MIN_MS = 300L
     private const val RECV_TIMEOUT_MS = 200
 
+    /** 临时结果多久刷一次给浮层 */
+    private const val PARTIAL_MS = 200L
+
     /** 队列里的两种控制标记 */
     private val START = ByteArray(1)
     private val END = ByteArray(0)
@@ -193,6 +196,8 @@ object LocalVoice {
         var bytes = 0
         var decodeMs = 0L
         var speaking = false
+        var lastPartialAt = 0L
+        var lastPartial = ""
 
         while (true) {
             val item = try {
@@ -205,6 +210,9 @@ object LocalVoice {
                 speaking = true
                 bytes = 0
                 decodeMs = 0L
+                lastPartialAt = 0L
+                lastPartial = ""
+                VoiceAssistant.begin()
                 val r = recognizer
                 if (r != null) {
                     var st = stream
@@ -221,17 +229,20 @@ object LocalVoice {
                 speaking = false
                 val r = recognizer
                 val s = stream
+                var text = ""
                 if (r != null && s != null && bytes > 0) {
                     val t0 = System.currentTimeMillis()
-                    val text = runCatching { r.getResult(s).text.trim() }.getOrDefault("")
+                    text = runCatching { r.getResult(s).text.trim() }.getOrDefault("")
                     val cost = System.currentTimeMillis() - t0
                     Log.i(
                         TAG,
                         "本地识别（解码 ${decodeMs}ms + 收尾 ${cost}ms，音频 ${bytes / 32}ms）：$text",
                     )
-                    if (text.isNotEmpty()) dispatch(app, text)
                     runCatching { r.reset(s) }
                 }
+                // 空结果也要收尾：浮层要摆出「没听清」再自己淡出，
+                // 否则会一直停在「正在聆听…」
+                VoiceAssistant.onRecognized(app, text)
                 bytes = 0
                 continue
             }
@@ -254,25 +265,17 @@ object LocalVoice {
             }
             decodeMs += System.currentTimeMillis() - t0
             bytes += item.size
-        }
-    }
 
-    /** 控制词优先，其余当点播关键词（中文模型输出通常不带空格，两种都兼容） */
-    private fun dispatch(app: Context, text: String) {
-        val flat = text.replace(" ", "")
-        val cmd = when {
-            flat.contains("暂停") || flat.contains("别放了") -> "pause"
-            flat.contains("继续播放") || flat.contains("继续") || flat.contains("恢复播放") -> "play"
-            flat.contains("下一首") || flat.contains("下一个") || flat.contains("换一首") -> "next"
-            flat.contains("上一首") || flat.contains("上一个") -> "prev"
-            flat.contains("停止播放") || flat.contains("停止") -> "stop"
-            else -> null
+            // 边说边把临时结果喂给浮层：每 200ms 取一次，取太勤只是白耗 CPU
+            val now = System.currentTimeMillis()
+            if (speaking && now - lastPartialAt >= PARTIAL_MS) {
+                lastPartialAt = now
+                val partial = runCatching { r.getResult(s).text.trim() }.getOrDefault("")
+                if (partial.isNotEmpty() && partial != lastPartial) {
+                    lastPartial = partial
+                    VoiceAssistant.partial(partial)
+                }
+            }
         }
-        if (cmd != null) {
-            Log.i(TAG, "本地语音控制：$cmd")
-            VoiceCommands.handle(app, VoiceCommands.ACTION_CMD, null, null, cmd)
-            return
-        }
-        VoiceCommands.handle(app, VoiceCommands.ACTION_PLAY, text, null, null)
     }
 }

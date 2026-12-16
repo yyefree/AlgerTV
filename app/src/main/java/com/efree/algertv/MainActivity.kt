@@ -17,6 +17,7 @@ import com.efree.algertv.data.Settings
 import com.efree.algertv.player.PlayerEngine
 import com.efree.algertv.ui.AlgerTvTheme
 import com.efree.algertv.ui.App
+import com.efree.algertv.voice.VoiceAssistant
 import com.efree.algertv.voice.VoiceCommands
 
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +67,10 @@ class MainActivity : ComponentActivity() {
     private val voiceReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             val i = intent ?: return
+            if (i.action == VoiceCommands.ACTION_TEXT) {
+                VoiceAssistant.showExternal(i.getStringExtra("text").orEmpty())
+                return
+            }
             VoiceCommands.handle(
                 this@MainActivity,
                 i.action,
@@ -81,6 +86,7 @@ class MainActivity : ComponentActivity() {
         val filter = IntentFilter().apply {
             addAction(VoiceCommands.ACTION_PLAY)
             addAction(VoiceCommands.ACTION_CMD)
+            addAction(VoiceCommands.ACTION_TEXT)
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= 33) {
@@ -99,6 +105,11 @@ class MainActivity : ComponentActivity() {
     /** 外部（小智 / adb / 自动化）点播：Activity 直接带 action 拉起时走这里 */
     private fun handleVoiceIntent(intent: Intent?) {
         val action = intent?.action ?: return
+        if (action == VoiceCommands.ACTION_TEXT) {
+            VoiceAssistant.showExternal(intent.getStringExtra("text").orEmpty())
+            intent.action = null
+            return
+        }
         if (action != VoiceCommands.ACTION_PLAY && action != VoiceCommands.ACTION_CMD) return
         VoiceCommands.handle(
             this,
