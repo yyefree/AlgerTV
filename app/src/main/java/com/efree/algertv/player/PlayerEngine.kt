@@ -74,6 +74,15 @@ object PlayerEngine {
     /** 自动连播时连续跳过的次数（音源限流时防止无限跳） */
     private var autoChain = 0
 
+    /** 当前这首是不是自动连播推过来的：决定播放出错时该跳过还是停下来报错 */
+    private var currentIsAuto = false
+
+    /** 起播失败连续跳过的次数，成功准备好（STATE_READY）就归零，防止一路跳空 */
+    private var errorChain = 0
+
+    /** STATE_ENDED 可能被连着回调多次，用它把「放完自动下一首」限流一次 */
+    private var ending = false
+
     private val _state = MutableStateFlow(PlayState())
     val state: StateFlow<PlayState> = _state
 
@@ -139,12 +148,26 @@ object PlayerEngine {
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_ENDED) {
+                    if (playbackState == Player.STATE_READY) {
+                        // 真的准备好了才算这一轮过关
+                        errorChain = 0
+                        ending = false
+                    }
+                    if (playbackState == Player.STATE_ENDED && !ending) {
+                        ending = true
                         next(auto = true)
                     }
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    // 自动连播里某首起播就失败（直链过期 / 403 / CDN 掐流）：
+                    // 和「取流失败」保持同一套行为——跳过，而不是让整个队列停在这一首。
+                    if (currentIsAuto && errorChain < 3 && hasNext()) {
+                        errorChain++
+                        Log.w("AlgerTV", "起播失败自动跳过（第 $errorChain 次）：${error.errorCodeName}")
+                        next(auto = true)
+                        return
+                    }
                     _state.update {
                         it.copy(
                             loading = false,
@@ -208,6 +231,8 @@ object PlayerEngine {
         openQueue = emptyList()
         openIndex = -1
         index = if (startIndex >= 0) startIndex else list.indexOfFirst { it.id == song.id }
+        currentIsAuto = autoAdvance
+        ending = false
         val seq = ++playSeq
         _state.value = _state.value.copy(
             song = song,
@@ -282,6 +307,8 @@ object PlayerEngine {
     fun playVideo(mv: MvItem) {
         openQueue = emptyList()
         openIndex = -1
+        currentIsAuto = false
+        ending = false
         val seq = ++playSeq
         _state.update { it.copy(song = null, mv = mv, videoUrl = null, loading = true, error = null, lyrics = emptyList()) }
         scope.launch {
@@ -314,6 +341,8 @@ object PlayerEngine {
         openQueue = emptyList()
         openIndex = -1
         index = -1
+        currentIsAuto = false
+        ending = false
         ++playSeq
         val file = java.io.File(path)
         if (!file.exists()) {
@@ -353,6 +382,8 @@ object PlayerEngine {
         openIndex = startIndex
         queue = emptyList()
         index = -1
+        currentIsAuto = false
+        ending = false
         val seq = ++playSeq
         _state.value = PlayState(
             song = Song(
@@ -432,6 +463,9 @@ object PlayerEngine {
         _state.update { it.copy(loading = false, playing = true, error = null, positionMs = 0) }
     }
 
+    /** 队列里还有别的曲目可跳（只有一首时出错就老实报错，别原地打转） */
+    private fun hasNext(): Boolean = openQueue.size > 1 || queue.size > 1
+
     fun next(auto: Boolean = false) {
         if (!auto) autoChain = 0
         // 开放曲目页的列表优先：在这页里点开就跟着这页走
@@ -487,5 +521,7 @@ object PlayerEngine {
         tickerJob?.cancel()
         exo?.release()
         exo = null
+        // 会话已经释放，别让频谱继续挂在一个死掉的 session 上
+        _audioSessionId.value = 0
     }
 }

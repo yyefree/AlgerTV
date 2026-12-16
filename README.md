@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.13.0-orange)
+![version](https://img.shields.io/badge/version-2.14.0-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -179,6 +179,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.14.0 | 代码审查后的线程与续播修复：小智的 6 条语音控制指令（上一首/下一首/暂停/继续/停止/播放）改为投回主线程执行，修掉 `wrong thread` 导致的「说了没反应」；频谱与下载进度不再跨线程写界面状态；播放出错自动连续跳过（最多 3 次）、播放结束加防重入；下载补 HTTP 状态与文件长度校验，失败不留半截文件
 | 2.13.0 | 修「发现」页遥控器死路：左右键原来在音源标签上一步跳进列表，现在先在标签行内循环（focusGroup），选源不用绕道搜索框
 | 2.12.0 | 新增「发现」页：接 Audius / ccMixter / 全球网络电台三家国外免费音源（免注册免 key），电台按浏览器 UA 取流、ccMixter 直链自动带 Referer；发现页焦点默认落在音源标签上
 | 2.11.0 | 搜索页返回键先收虚拟键盘，键盘收起后焦点落到「搜索」按钮

@@ -47,6 +47,7 @@ import com.efree.algertv.data.Song
 import com.efree.algertv.player.PlayState
 import com.efree.algertv.player.PlayMode
 import com.efree.algertv.player.PlayerEngine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -178,7 +179,8 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
                             downloadHint = "开始下载：${song.name}"
                             scope.launch {
                                 val result = Downloads.download(context, song) { p ->
-                                    downloadHint = "下载中 $p%"
+                                    // onProgress 在 IO 线程回调，写 Compose 状态要回主线程
+                                    scope.launch(Dispatchers.Main) { downloadHint = "下载中 $p%" }
                                 }
                                 downloadHint = result.fold(
                                     onSuccess = { "已保存：${it.filePath}" },

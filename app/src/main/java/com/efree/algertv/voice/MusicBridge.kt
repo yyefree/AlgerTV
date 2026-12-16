@@ -60,7 +60,10 @@ object MusicBridge {
                     } catch (t: Throwable) {
                         if (s.isClosed) break else continue
                     }
-                    runCatching { handle(app, c) }
+                    runCatching { handle(app, c) }.onFailure {
+                        // 以前这里静默吞异常，语音指令失效时没有任何线索
+                        Log.w(TAG, "处理小智请求失败", it)
+                    }
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "假 xz-music 服务启动失败（端口被占？）: $t")

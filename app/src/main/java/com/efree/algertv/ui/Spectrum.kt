@@ -50,6 +50,9 @@ fun SpectrumBars(
     DisposableEffect(sessionId) {
         var vis: Visualizer? = null
         var lastLog = 0L
+        // Visualizer 的回调跑在音频线程，Compose 的 snapshot state 只能在主线程写，
+        // 否则会出现「频谱偶发卡住不动」甚至 snapshot 冲突。
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
         // 每根柱子各自的包络峰值与谷值（dB），换歌、换段落都能自己跟上去
         val peak = FloatArray(barCount) { 0f }
         val floor = FloatArray(barCount) { 0f }
@@ -110,8 +113,11 @@ fun SpectrumBars(
                                     old[i] + (target - old[i]) * smoothing
                                 }
                             }
-                            levels = next
-                            status = "ok"
+                            // 回到主线程再落到 Compose 状态（回调每秒 20 次左右，不必做合并）
+                            main.post {
+                                levels = next
+                                status = "ok"
+                            }
                         }
                     },
                     Visualizer.getMaxCaptureRate(),
@@ -132,6 +138,7 @@ fun SpectrumBars(
             status = "音频会话为 0"
         }
         onDispose {
+            main.removeCallbacksAndMessages(null)
             runCatching {
                 vis?.enabled = false
                 vis?.release()

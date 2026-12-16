@@ -681,3 +681,21 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
   - 网络电台 `MANGORADIO` 正常出声（00:09，频谱在动）；
   - 侧栏进出「发现」页焦点恢复：从播放页返回后焦点在侧栏「随便听听」，按右直接进标签行，不再掉到列表。
 - 顺带记录：主盒 adbd 本次测试中仍会间歇掉线（`error: closed` → device offline），kill/restart adb server 后恢复，未影响验证结论。
+
+## 2.14.0 — 代码审查后的线程与续播修复
+
+本轮把播放器全链路（PlayerEngine / PlayerScreen / Spectrum / Api / Downloads / 语音桥）过了一遍，修掉三类致命问题，均为真机可复现的"功能看起来有、实际没反应"。
+
+- **P0-1 语音控制指令跨线程直接操作播放器**（最严重）：小智请求走 `xz-music-bridge` 后台线程，`VoiceCommands.handle()` 里 6 条控制指令（上一首/下一首/暂停/继续/停止/播放）直接调 ExoPlayer，media3 会抛 `IllegalStateException: Player is accessed on the wrong thread`，而外层 `runCatching` 又把异常吞掉 → 表现为"跟小智说下一首没反应"。改法：指令统一 `Handler(ctx.mainLooper).post {}` 投回主线程；`MusicBridge` 的 `runCatching` 改为 `onFailure` 打日志，不再静默吞异常。
+- **P0-2 频谱在音频回调线程写 Compose 状态**：`Spectrum.kt` 的 Visualizer 回调直接改 `levels` / `status` 两个 `MutableState`，属跨线程写状态，长时间播放有概率崩或花屏。改为统一 `main.post {}`，`onDispose` 里清掉挂起的回调。
+- **P0-3 下载进度在 IO 线程写界面状态**：`PlayerScreen` 的 `onProgress` 直接写 `downloadHint`，改走 `scope.launch(Dispatchers.Main)`。
+- **P1-4 播放出错不再只弹错误**：`onPlayerError` 之前只报错停住，与"取流失败自动跳过"的既有行为不一致。现在自动接续的曲目出错会连续跳过（最多 3 次），超过或本身就是手动点播的才照实报错，避免一首坏源卡死整个播放。
+- **P1-5 播放结束防重入**：`STATE_ENDED` 原来无保护，流瞬间结束时可能连续触发跳歌、一路刷到底。新增 `ending` 标记，`STATE_READY` 时复位；同时把"自动接续"记录在 `currentIsAuto`，让出错跳过只对连播生效。
+- **P1-6 下载失败不再存垃圾文件**：`Downloads.download()` 补 `resp.isSuccessful` 与文件长度校验（403/404 的 HTML 不再被存成 .mp3），失败时清理半截文件。
+- **附带**：`release()` 把 `audioSessionId` 归零，避免频谱挂在一个已释放的音频会话上。
+- **真机验证**（CM311-1A / Android 9 / vc31，走本地 4533 假 xz-music 服务模拟小智）：
+  - 点播「晴天」→ `song hits=30`、shortlist 选曲、`url 9462920431 晴天 -> ok`，00:12/04:30 正常出声，48 根彩色频谱在动；
+  - 「下一首」→ 立即从「晴天-周杰伦」切到「晴天-庄云霄」并正常出声（2.13.0 里这条指令是无效的）；
+  - 「暂停」→ 按钮变「▶ 播放」、频谱归零；
+  - 全程 `logcat | grep -ic 'wrong thread\|IllegalStateException'` = **0**。
+- **未改（留待后续，非阻塞）**：`Lrc.merge` 精确匹配可放宽 ±80ms、400ms 全量 state 导致的全局重组、频谱每帧重算 `Color.hsv`、`queue` 未 copy、`Math.random` 用法、seekBy 对直播流的语义。

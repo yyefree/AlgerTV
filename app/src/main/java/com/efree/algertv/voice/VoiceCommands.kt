@@ -69,17 +69,23 @@ object VoiceCommands {
     fun handle(ctx: Context, action: String?, kw: String?, kind: String?, cmd: String?) {
         Log.i(TAG, "handle action=$action kw=$kw kind=$kind cmd=$cmd")
         if (action == ACTION_CMD) {
-            when (cmd?.lowercase()) {
-                "play", "resume" -> PlayerEngine.getPlayer().play()
-                "pause" -> PlayerEngine.pause()
-                "toggle" -> PlayerEngine.toggle()
-                "next" -> PlayerEngine.next()
-                "prev", "previous" -> PlayerEngine.prev()
-                "stop" -> {
-                    PlayerEngine.pause()
-                    PlayerEngine.seekTo(0)
+            // 小智的请求走 MusicBridge 的后台 HTTP 线程，而 ExoPlayer 只允许在创建它的主线程上调用，
+            // 在别的线程调 play()/pause() 会抛 IllegalStateException("Player is accessed on the wrong
+            // thread")，被外层 runCatching 吞掉后表现就是「说下一首/暂停没反应」。统一投递到主线程。
+            val c = cmd?.lowercase()
+            android.os.Handler(ctx.mainLooper).post {
+                when (c) {
+                    "play", "resume" -> PlayerEngine.getPlayer().play()
+                    "pause" -> PlayerEngine.pause()
+                    "toggle" -> PlayerEngine.toggle()
+                    "next" -> PlayerEngine.next()
+                    "prev", "previous" -> PlayerEngine.prev()
+                    "stop" -> {
+                        PlayerEngine.pause()
+                        PlayerEngine.seekTo(0)
+                    }
+                    else -> toast(ctx, "未知指令：$cmd")
                 }
-                else -> toast(ctx, "未知指令：$cmd")
             }
             return
         }

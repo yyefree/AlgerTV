@@ -28,6 +28,7 @@ object Downloads {
     /** 下载并保存，返回保存后的记录 */
     suspend fun download(context: Context, song: Song, onProgress: (Int) -> Unit = {}): Result<DownloadRecord> =
         withContext(Dispatchers.IO) {
+            var target: File? = null
             runCatching {
                 val url = Api.songUrlFor(song) ?: error("拿不到播放地址，无法下载")
                 val safeName = (song.artist + " - " + song.name)
@@ -37,7 +38,10 @@ object Downloads {
                     if (it.length in 2..4) it else "mp3"
                 }
                 val file = File(LocalMusic.downloadedDir(context), "$safeName.$ext")
+                target = file
                 client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                    // 不校验状态码的话，403/404 返回的 HTML 错误页会被当成 mp3 存下来
+                    if (!resp.isSuccessful) error("下载失败：HTTP ${resp.code}")
                     val body = resp.body ?: error("下载失败：响应为空")
                     val total = body.contentLength()
                     body.byteStream().use { input ->
@@ -54,6 +58,7 @@ object Downloads {
                         }
                     }
                 }
+                if (file.length() <= 0L) error("下载失败：文件为空")
                 val record = DownloadRecord(
                     id = song.id,
                     name = song.name,
@@ -64,6 +69,9 @@ object Downloads {
                 val records = list().filterNot { it.filePath == record.filePath } + record
                 save(records)
                 record
+            }.onFailure {
+                // 失败时清掉写了一半的文件，免得本地页里出现放不出声的坏条目
+                runCatching { target?.takeIf { f -> f.exists() }?.delete() }
             }
         }
 
