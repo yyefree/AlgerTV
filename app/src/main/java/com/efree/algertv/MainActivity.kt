@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 VoiceAssistant.showExternal(i.getStringExtra("text").orEmpty())
                 return
             }
-            // 外部助手（独立语音 App / adb / 自动化）送来的一句话：先浮层显示，再执行
+            // 外部（adb / 自动化 / 第三方语音）送来的一句话：先浮层显示，再执行
             if (i.action == VoiceCommands.ACTION_PLAY) {
                 VoiceAssistant.onRecognized(
                     this@MainActivity,

@@ -128,14 +128,14 @@ app/src/main/java/com/efree/algertv/
 
 ## 语音 / 外部点播
 
-**2.29.0 起播放器不再自带语音识别。** 原来那条「按住话筒键 → UDP 50860 收 PCM → sherpa-onnx 离线识别」的链路已整段剥离（连同 14 M 中文模型、onnxruntime / sherpa so 库、录音权限），APK 从 94 MB 降到 13.6 MB，识别能力单独做成语音助手 App，播放器只留「收一句话 → 点歌」这一头。
+**2.29.0 起播放器不再自带语音识别。** 原来那条「按住话筒键 → UDP 50860 收 PCM → sherpa-onnx 离线识别」的链路已整段剥离（连同 14 M 中文模型、onnxruntime / sherpa so 库、录音权限），APK 从 94 MB 降到 13.6 MB。**语音识别在 AlgerTV 这条线上就此取消，也不再单做独立语音助手 App**——点歌只走「外部把一句话送进来」这一头（小智在线识别、adb、自动化）。
 
 剥离后播放器对外还是一个可被遥控的曲库，入口三条：
 
 | 入口 | 用途 |
 |---|---|
 | HTTP `127.0.0.1:4533`（冒充 xz-music） | 小智识别完直接 GET `/search?q=…`，说完就放 |
-| 广播 `com.efree.algertv.action.VOICE_PLAY --es kw "周杰伦 晴天"` | 独立语音助手 / Tasker / 自动化：浮层显示识别文字并点播 |
+| 广播 `com.efree.algertv.action.VOICE_PLAY --es kw "周杰伦 晴天"` | Tasker / 自动化 / 第三方语音：浮层显示文字并点播 |
 | 广播 `com.efree.algertv.action.VOICE_TEXT --es text "…"` | 只显示文字，不动播放，调试用 |
 
 歌名会自动清洗（「播放周杰伦的晴天」→ 搜「周杰伦 晴天」），命中后自动跳到播放页；`--es cmd pause|play|next|prev|stop` 走 `VOICE_CMD` 控制播放。
@@ -201,7 +201,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
-| 2.29.0 | **播放器剥离离线语音识别**：删掉 LocalVoice、 sherpa-onnx 中文模型与 so 库、录音权限，识别单独做成语音助手 App；播放器只保留 HTTP 4533 / VOICE_PLAY / VOICE_TEXT 三个外部入口，APK 94 MB → 13.6 MB |
+| 2.29.0 | **播放器剥离离线语音识别**：删掉 LocalVoice、 sherpa-onnx 中文模型与 so 库、录音权限，识别能力整体取消、不再单做独立语音助手 App；播放器只保留 HTTP 4533 / VOICE_PLAY / VOICE_TEXT 三个外部入口，APK 94 MB → 13.6 MB |
 | 2.28.2 | 离线识别准确率专项：加 282 条热词表（22 条指令 + 84 位歌手 + 176 首歌名）、解码换 modified_beam_search、解码前加滑动峰值自动增益、每句话 PCM 落盘供诊断；干净语音 CER 20.1%→5.5%，加噪 24.4%→9.1%，小音量 63%→14.6% |
 | 2.28.0 | 离线语音识别独立成「语音助手」：`LocalVoice`（识别）→ `VoiceAssistant`（会话/展示/分发）→ `VoiceCommands`（执行）三层解耦，说话时半透明浮层实时显示识别文字，说完 2.6 秒自动收起；小智的文本也走同一块浮层 |
 | 2.27.0 | 一轮代码审查：直连搜索结果按源轮转（Audius 不再被挤掉）、直链缓存加 30 分钟 TTL 并支持失效、Audius 重启后自动找回 base58 id、取流各段各带预算（兜底不再被 45s 的聚合超时吃掉）、修掉语音取词把「后来」削成「后」的单字误删、歌词空行过滤、下载覆盖改为可回滚 |
@@ -259,6 +259,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 ## 免责声明
 
 本项目仅用于个人学习与自用设备的界面 / 播放技术验证，不提供、不存储任何音频内容；所有曲目数据来自第三方公开接口，版权归各唱片公司与权利人所有。请勿用于商业用途，下载内容请于 24 小时内删除。
+
 
 
 

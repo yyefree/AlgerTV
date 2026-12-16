@@ -9,7 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 /**
  * 语音助手：外部识别结果的「展示 + 分发」层。
  *
- * 离线识别（UDP 50860 收 PCM + sherpa-onnx）已从播放器剥离，单独做语音助手 App。
+ * 离线识别（UDP 50860 收 PCM + sherpa-onnx）已从播放器剥离，并且独立语音助手方案也已取消：
+ * 语音识别在 AlgerTV 这条线上到此为止，只接收外部送来的文字。
  * 播放器这边只保留两个入口：
  *
  *   小智在线识别    [MusicBridge]  HTTP 127.0.0.1:4533 → 本文件
