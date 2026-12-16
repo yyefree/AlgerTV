@@ -7,16 +7,18 @@ import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 
 /**
- * 语音助手：遥控器离线识别的「会话 + 展示 + 分发」层。
+ * 语音助手：外部识别结果的「展示 + 分发」层。
  *
- * 分成三层，彼此不知道对方的实现：
+ * 离线识别（UDP 50860 收 PCM + sherpa-onnx）已从播放器剥离，单独做语音助手 App。
+ * 播放器这边只保留两个入口：
  *
- *   采集 / 识别   [LocalVoice]   UDP 50860 收 PCM → sherpa-onnx 流式识别，纯离线
- *   会话 / 展示   [VoiceAssistant] 本文件：谁在说、说到哪、字幕显示多久
- *   执行          [VoiceCommands] 把一句话变成点播或播放控制
+ *   小智在线识别    [MusicBridge]  HTTP 127.0.0.1:4533 → 本文件
+ *   广播 / adb      [MainActivity] ACTION_TEXT → 本文件
  *
- * 拆开的好处：识别引擎不再关心「识别完要干什么」，播放器也不知道「文字从哪来」。
- * 以后要接第二种文本来源（比如小智在线识别后的文本），往 [onRecognized] 里丢一行就行。
+ *   展示           [VoiceAssistant] 本文件：字幕显示多久
+ *   执行           [VoiceCommands] 把一句话变成点播或播放控制
+ *
+ * 播放器不知道自己不是「识别器」，文字从哪来都往 [showExternal] 丢一行就行。
  */
 object VoiceAssistant {
 
@@ -34,25 +36,6 @@ object VoiceAssistant {
     private val _ui = mutableStateOf(Ui())
 
     val ui: Ui get() = _ui.value
-
-    /** 按住话筒键，开始一段 */
-    fun begin() {
-        Log.i(TAG, "语音助手：开始聆听")
-        post {
-            _ui.value = Ui(visible = true, listening = true, text = "", status = "正在聆听…")
-        }
-    }
-
-    /** 识别中的临时结果，边说边变 */
-    fun partial(text: String) {
-        val t = text.trim()
-        if (t.isEmpty()) return
-        post {
-            val cur = _ui.value
-            if (cur.visible && cur.listening && cur.text == t) return@post
-            _ui.value = cur.copy(visible = true, listening = true, text = t, status = "正在聆听…")
-        }
-    }
 
     /**
      * 一句话结束：先把最终文字摆上去，再交给命令层。

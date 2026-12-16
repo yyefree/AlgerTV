@@ -929,3 +929,39 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
 - 每句话的原始 PCM 落盘到 `Android/data/com.efree.algertv/files/voice-capture/cap-*.raw`（只留最近 5 条），日志同时打峰值、RMS、按 16 k / 8 k 两种采样率换算的时长，用来判断真实链路有没有错配。
 - 热词表随版本更新走 assets 覆盖（比对长度，变了就重写），不用清数据。
 - 误触发验证：用「今天天气怎么样」「把音量调小一点」「我在看电视」「打开设置」「别吵了」「这个歌不好听」六句普通说话测试，没有一句被带成歌名或指令。
+
+## 2.29.0 · 2026-12-16 · 播放器剥离离线语音识别
+
+2.23.0 起播放器自己绑 `UDP 50860` 收遥控器语音流、用 sherpa-onnx 在机内识别，2.28.0 又把这套拆成「识别 / 展示 / 执行」三层。代价是 APK 从 13 MB 一路涨到 94 MB——14 M 中文模型 + onnxruntime + 三个 sherpa so 库全躺在播放器里，而这些跟「放歌」并不是一件事。这一版把识别整段剥离，单独做语音助手 App。
+
+**删掉的**
+
+| 内容 | 体积 |
+|---|---|
+| `voice/LocalVoice.kt`（UDP 收流 + VAD + sherpa 解码） | — |
+| `app/src/main/assets/sherpa-cn-14m/`（encoder 20.6 MB + tokens + 热词表） | ~22 MB |
+| `jniLibs/{arm64-v8a,armeabi-v7a}/libsherpa-onnx-{c-api,cxx-api,jni}.so`、`libonnxruntime.so` | ~59 MB |
+| `com/k2fsa/sherpa/onnx/` Kotlin API、`tools/gen_hotwords.py` | — |
+| `RECORD_AUDIO` 权限、`VoiceAssistant.begin()/partial()`（只服务识别的流式接口） | — |
+
+**留下的**
+
+播放器对外还是那个可被遥控的曲库，三个入口一个没少：
+
+| 入口 | 行为 |
+|---|---|
+| HTTP `127.0.0.1:4533`（冒充 xz-music） | 小智识别完 GET `/search?q=…`，说完就放 |
+| 广播 `VOICE_PLAY --es kw` | 新增：先在半透明浮层显示「已识别：…」再点播，独立语音助手 App 走这条 |
+| 广播 `VOICE_TEXT --es text` | 只显示不动播放（调试 / 只读播报） |
+
+`BridgeService` 依旧常驻 + 开机自启，只是不再拉识别线程；`VoiceAssistant` 保留展示与分发，`VoiceCommands` 的清洗 / 选曲 / 重试逻辑原样不动。
+
+**实测（CM311-1A / Android 9）**
+
+| 项 | 结果 |
+|---|---|
+| APK 体积 | 94.0 MB → **13.6 MB** |
+| 冷启动日志 | 只有「假 xz-music 服务已就绪」「BridgeService 已启动」，不再有模型加载与 50860 监听 |
+| 广播点播 | `VOICE_PLAY --es kw "周杰伦 晴天"` → 浮层「已识别 / 周杰伦 晴天」→ 酷我命中 21 首、Audius 7 首 |
+| 小智链路 | `GET /search` 返回 200，日志 `小智点播 → kw=周杰伦 晴天`，正常进搜索 |
+| 进程稳定性 | 单进程常驻，无重启、无崩溃 |
