@@ -35,14 +35,17 @@ import androidx.compose.ui.unit.sp
 import com.efree.algertv.data.Api
 import com.efree.algertv.data.MvItem
 import com.efree.algertv.data.PlaylistItem
-import com.efree.algertv.data.Settings
 import com.efree.algertv.data.Song
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private enum class SearchTab(val label: String) {
     Songs("歌曲"), Playlists("歌单"), Mvs("MV")
 }
+
+/** 一次搜索的总时限：内置音源要串行试多个曲库，必须有个天花板 */
+private const val SEARCH_TIMEOUT_MS = 25_000L
 
 @Composable
 fun SearchScreen(
@@ -78,18 +81,38 @@ fun SearchScreen(
         runCatching { firstFocus.requestFocus() }
     }
 
-    suspend fun runSearch(keyword: String, target: SearchTab = tab) {
-        if (keyword.isBlank()) return
+    /** 当前在跑的搜索任务：新搜索会取消旧的，避免慢请求回来覆盖新结果 */
+    var searchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    /**
+     * 发起一次搜索。
+     * 1. 先取消上一次——音源不稳时一次搜索可能拖几十秒，旧结果晚到会把新结果盖掉；
+     * 2. 整次搜索给 25 秒总预算——内置音源会依次试 5 个曲库、每个库还有 4 轮重试，
+     *    不设上限的话用户只能盯着「搜索中…」干等。
+     */
+    fun startSearch(keyword: String, target: SearchTab = tab) {
+        val kw = keyword.trim()
+        if (kw.isEmpty()) return
+        searchJob?.cancel()
         loading = true
         error = null
-        runCatching {
-            when (target) {
-                SearchTab.Songs -> songs = Api.searchSongs(keyword)
-                SearchTab.Playlists -> playlists = Api.searchPlaylists(keyword)
-                SearchTab.Mvs -> mvs = Api.searchMvs(keyword)
+        searchJob = scope.launch {
+            try {
+                when (target) {
+                    SearchTab.Songs -> songs = kotlinx.coroutines.withTimeout(SEARCH_TIMEOUT_MS) { Api.searchSongs(kw) }
+                    SearchTab.Playlists -> playlists = kotlinx.coroutines.withTimeout(SEARCH_TIMEOUT_MS) { Api.searchPlaylists(kw) }
+                    SearchTab.Mvs -> mvs = kotlinx.coroutines.withTimeout(SEARCH_TIMEOUT_MS) { Api.searchMvs(kw) }
+                }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                error = "搜索超时（${SEARCH_TIMEOUT_MS / 1000} 秒）：音源这会儿不稳定，稍后再试"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e // 被新搜索取消，交给新任务去更新界面
+            } catch (e: Throwable) {
+                error = e.message ?: "搜索失败"
+            } finally {
+                if (isActive) loading = false
             }
-        }.onFailure { error = it.message ?: "搜索失败" }
-        loading = false
+        }
     }
 
     // 键盘上的「搜索」是在按键事件里触发的，先让这次按键走完再收起键盘，
@@ -100,15 +123,14 @@ fun SearchScreen(
         if (keyword.isBlank()) return
         scope.launch {
             delay(120)
-            runSearch(keyword, tab)
+            startSearch(keyword, tab)
         }
     }
 
     LaunchedEffect(Unit) {
-        if (Settings.apiBase.isNotBlank()) {
-            hotWords = runCatching { Api.hotSearch() }.getOrDefault(emptyList())
-        }
-        // 榜单是内置的，不走网络也能列出来，点开再拉歌单
+        // 内置音源的热门词是写死的常量，不需要网络、也不需要配置自建服务
+        hotWords = runCatching { Api.hotSearch() }.getOrDefault(emptyList())
+        // 榜单也是内置的，不走网络也能列出来，点开再拉歌单
         charts = runCatching { Api.toplist() }.getOrDefault(emptyList())
     }
 
@@ -178,7 +200,7 @@ fun SearchScreen(
                     onClick = {
                         tab = t
                         keyboardVisible = false
-                        if (query.isNotBlank()) scope.launch { runSearch(query, t) }
+                        if (query.isNotBlank()) startSearch(query, t)
                     },
                     primary = tab == t,
                 )
@@ -201,7 +223,7 @@ fun SearchScreen(
                     ActionButton(word, {
                         query = word
                         keyboardVisible = false
-                        scope.launch { runSearch(word, tab) }
+                        startSearch(word, tab)
                     })
                 }
             }
@@ -212,7 +234,7 @@ fun SearchScreen(
             when {
                 loading -> LoadingBox("搜索中…")
                 error != null -> MessageBox(error!!, "重试") {
-                    scope.launch { runSearch(query, tab) }
+                    startSearch(query, tab)
                 }
                 else -> when (tab) {
                     SearchTab.Playlists -> if (Api.isBuiltin) {
