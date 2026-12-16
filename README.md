@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.20.0-orange)
+![version](https://img.shields.io/badge/version-2.21.0-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -179,6 +179,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.21.0 | 命中音源 429 就整体冷却 45 秒，不再每首歌重试 3 次、一次语音点播连打几十个请求把限流窗口越拖越长；语音点播遇限流立刻收手并提示「音源限流，请 N 秒后再点」，播放页错误也区分限流与无版权 |
 | 2.20.0 | 接入系统媒体会话：歌名 / 歌手 / 封面进 MediaMetadata，屏保与系统媒体面板终于能看到「正在播什么」，媒体键有会话可挂；取流读超时 20→8 秒、整体 22→12 秒，超时不再重试、一个码率失败即换源，切歌不再空转 40 秒「解析中」 |
 | 2.19.0 | 首屏焦点落到真实存在的卡片（内置模式没有推荐位时落榜单第一项，不再指向空气）；首页/歌单页/播放页的重复 requestFocus 改为焦点落下即停，不再把用户刚挪走的焦点拽回；播放页「⬇ 下载」按钮常驻，切歌不再让底部按钮行宽度跳动
 | 2.18.0 | 直链缓存满 600 条时改为淘汰最旧的四分之一（不再整体清空，保住刚取到的有效直链）；国外免费音源（发现页）4xx 不再盲目重试，5xx/429/网络异常才退避重试

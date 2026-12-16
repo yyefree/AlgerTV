@@ -327,10 +327,12 @@ object PlayerEngine {
                         return@runCatching
                     }
                     _state.update {
+                        val left = com.efree.algertv.data.BuiltinSource.cooldownLeftMs()
                         it.copy(
                             loading = false,
                             playing = false,
-                            error = "拿不到播放地址：该曲目可能无版权、需要登录或音源未解析",
+                            error = if (left > 0) "音源限流，请 ${left / 1000 + 1} 秒后再试"
+                            else "拿不到播放地址：该曲目可能无版权、需要登录或音源未解析",
                         )
                     }
                     return@runCatching

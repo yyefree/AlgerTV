@@ -163,11 +163,25 @@ object BuiltinSource {
     // ---------------------------------------------------------------- 传输层
 
     /**
-     * 带重试的 GET：5xx / 429 / 断连重试；4xx（除 429）是请求本身的问题，直接报错。
-     * 超时不重试——对面已经不说话，重排一遍只会让用户多等一个读超时，
-     * 快速失败才能尽早跳到下一首/下一个源。
+     * 429 冷却：主接口是按 IP 计数的，被限流后继续重试只会把窗口越拖越长。
+     * 命中一次就整体静默 [COOLDOWN_MS]，期间所有请求直接快速失败。
+     */
+    @Volatile
+    private var cooldownUntil = 0L
+
+    private const val COOLDOWN_MS = 45_000L
+
+    /** 还要等多少毫秒才解除冷却（0 表示没在冷却） */
+    fun cooldownLeftMs(): Long = (cooldownUntil - System.currentTimeMillis()).coerceAtLeast(0)
+
+    /**
+     * 带重试的 GET：5xx / 断连重试；4xx 与 429 是请求本身的问题，直接报错。
+     * 超时也不重试——对面已经不说话，重排一遍只会让用户多等一个读超时。
      */
     private suspend fun fetch(url: String): String = withContext(Dispatchers.IO) {
+        cooldownLeftMs().let { left ->
+            if (left > 0) throw Api.ApiException("音源限流，请 ${left / 1000 + 1} 秒后再试")
+        }
         var lastError = "未知错误"
         for (attempt in 1..MAX_TRY) {
             try {
@@ -182,7 +196,12 @@ object BuiltinSource {
                         }
                     } else {
                         lastError = "HTTP ${resp.code}"
-                        if (resp.code in 400..499 && resp.code != 429) {
+                        if (resp.code == 429) {
+                            cooldownUntil = System.currentTimeMillis() + COOLDOWN_MS
+                            Log.w(TAG, "接口限流 429，进入 ${COOLDOWN_MS / 1000}s 冷却")
+                            throw Api.ApiException("音源限流，请稍后再试")
+                        }
+                        if (resp.code in 400..499) {
                             throw Api.ApiException("音源拒绝了请求（${resp.code}）")
                         }
                     }

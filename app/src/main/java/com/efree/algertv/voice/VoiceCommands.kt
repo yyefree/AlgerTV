@@ -152,6 +152,8 @@ object VoiceCommands {
                     )
                     loop@ for (tier in tiers) {
                         for (s in tier.take(4)) {
+                            // 已经进入限流冷却，再换歌试下去只是白等
+                            if (com.efree.algertv.data.BuiltinSource.cooldownLeftMs() > 0) break@loop
                             val url = resolveUrl(s)
                             Log.i(TAG, "url ${s.id} ${s.name} -> ${if (url.isNullOrBlank()) "null" else "ok"}")
                             if (!url.isNullOrBlank()) {
@@ -163,7 +165,12 @@ object VoiceCommands {
                     }
                     val target = picked
                     if (target == null) {
-                        toast(ctx, "没有可播放的音源：$keyword")
+                        val left = com.efree.algertv.data.BuiltinSource.cooldownLeftMs()
+                        toast(
+                            ctx,
+                            if (left > 0) "音源限流，请 ${left / 1000 + 1} 秒后再点"
+                            else "没有可播放的音源：$keyword",
+                        )
                         return@launch
                     }
                     Log.i(TAG, "play ${target.name} - ${target.artist}")
@@ -180,11 +187,15 @@ object VoiceCommands {
         }
     }
 
-    /** 音源偶尔 429/超时返回空，稍等重试两次再放弃 */
+    /** 音源偶尔抽风返回空，稍等重试两次再放弃；被限流时立刻收手，越试恢复越慢 */
     private suspend fun resolveUrl(song: Song): String? {
         repeat(3) { i ->
             val url = runCatching { Api.songUrlFor(song) }.getOrNull()
             if (!url.isNullOrBlank()) return url
+            if (com.efree.algertv.data.BuiltinSource.cooldownLeftMs() > 0) {
+                Log.w(TAG, "音源限流中，停止重试：${song.name}")
+                return null
+            }
             Log.w(TAG, "url miss ${song.id} try=${i + 1}")
             kotlinx.coroutines.delay(1200L + i * 800L)
         }
