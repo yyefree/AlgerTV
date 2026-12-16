@@ -154,17 +154,30 @@ fun ChartGrid(
     modifier: Modifier = Modifier,
     columns: Int = 4,
     compact: Boolean = false,
+    /** 首屏落焦点用：挂到第一项上，为空则不挂（内置模式没有推荐位时靠它） */
+    firstFocus: FocusRequester? = null,
+    onFirstFocused: (() -> Unit)? = null,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)) {
-        charts.chunked(columns).forEach { rowItems ->
+        charts.chunked(columns).forEachIndexed { rowIndex, rowItems ->
             Row(
                 horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                rowItems.forEach { c ->
+                rowItems.forEachIndexed { colIndex, c ->
+                    val first = rowIndex == 0 && colIndex == 0
                     FocusTile(
                         onClick = { onClick(c) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(if (first && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
+                            .then(
+                                if (first && onFirstFocused != null) {
+                                    Modifier.onFocusChanged { if (it.isFocused) onFirstFocused() }
+                                } else {
+                                    Modifier
+                                }
+                            ),
                         shape = RoundedCornerShape(if (compact) 10.dp else 12.dp),
                         background = SurfaceHi,
                     ) {

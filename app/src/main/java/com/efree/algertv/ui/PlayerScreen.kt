@@ -75,10 +75,13 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
     val modeFocus = remember { FocusRequester() }
     val sessionId by PlayerEngine.audioSessionId.collectAsState()
 
+    // 焦点落到「← 返回」就停手，别在用户已经按方向键之后还往回拽
+    var gotFocus by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         repeat(4) {
+            if (gotFocus) return@LaunchedEffect
             runCatching { firstFocus.requestFocus() }
-            kotlinx.coroutines.delay(150)
+            delay(150)
         }
     }
 
@@ -161,6 +164,7 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
                 modifier = Modifier
                     .weight(1f)
                     .focusRequester(firstFocus)
+                    .onFocusChanged { if (it.isFocused) gotFocus = true }
                     .focusProperties { up = FocusRequester.Cancel; down = lyricFocusDown },
                 expand = true,
                 fontSize = 14.sp,
@@ -178,32 +182,33 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
             ActionButton("⏭ 下一首", { PlayerEngine.next() }, modifier = Modifier.weight(1f).then(edgeNone), expand = true, fontSize = 14.sp)
             ActionButton("« 10s", { PlayerEngine.seekBy(-10_000) }, modifier = Modifier.weight(0.9f).then(edgeNone), expand = true, fontSize = 14.sp)
             ActionButton("10s »", { PlayerEngine.seekBy(10_000) }, modifier = Modifier.weight(0.9f).then(edgeNone), expand = true, fontSize = 14.sp)
-            val song = state.song
-            if (song != null && song.id > 0) {
-                ActionButton(
-                    text = if (downloading) "下载中…" else "⬇ 下载",
-                    onClick = {
-                        if (!downloading) {
-                            downloading = true
-                            downloadHint = "开始下载：${song.name}"
-                            scope.launch {
-                                val result = Downloads.download(context, song) { p ->
-                                    // onProgress 在 IO 线程回调，写 Compose 状态要回主线程
-                                    scope.launch(Dispatchers.Main) { downloadHint = "下载中 $p%" }
-                                }
-                                downloadHint = result.fold(
-                                    onSuccess = { "已保存：${it.filePath}" },
-                                    onFailure = { "下载失败：${it.message}" },
-                                )
-                                downloading = false
+            // 下载按钮常驻占位：原来按「有没有可下载的歌」条件渲染，有歌/无歌来回切会让整行宽度跳动
+            ActionButton(
+                text = if (downloading) "下载中…" else "⬇ 下载",
+                onClick = {
+                    val target = state.song?.takeIf { it.id > 0 }
+                    if (target == null) {
+                        downloadHint = "当前曲目不支持下载（MV 或外部音源）"
+                    } else if (!downloading) {
+                        downloading = true
+                        downloadHint = "开始下载：${target.name}"
+                        scope.launch {
+                            val result = Downloads.download(context, target) { p ->
+                                // onProgress 在 IO 线程回调，写 Compose 状态要回主线程
+                                scope.launch(Dispatchers.Main) { downloadHint = "下载中 $p%" }
                             }
+                            downloadHint = result.fold(
+                                onSuccess = { "已保存：${it.filePath}" },
+                                onFailure = { "下载失败：${it.message}" },
+                            )
+                            downloading = false
                         }
-                    },
-                    modifier = Modifier.weight(0.9f).then(edgeNone),
-                    expand = true,
-                    fontSize = 14.sp,
-                )
-            }
+                    }
+                },
+                modifier = Modifier.weight(0.9f).then(edgeNone),
+                expand = true,
+                fontSize = 14.sp,
+            )
         }
     }
 }

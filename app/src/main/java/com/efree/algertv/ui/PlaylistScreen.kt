@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -50,9 +51,13 @@ fun PlaylistScreen(
     val firstFocus = remember { FocusRequester() }
 
     // 「播放全部」按钮要等歌曲加载完才出现，加载完再抢焦点，否则焦点会被左侧导航吃掉
+    // 焦点真落上去就停手，别在用户已经动手之后还往回拽
+    var gotFocus by remember { mutableStateOf(false) }
     LaunchedEffect(songs.isNotEmpty()) {
         if (!songs.isNotEmpty()) return@LaunchedEffect
+        gotFocus = false
         repeat(4) {
+            if (gotFocus) return@LaunchedEffect
             runCatching { firstFocus.requestFocus() }
             kotlinx.coroutines.delay(150)
         }
@@ -108,7 +113,14 @@ fun PlaylistScreen(
                 )
                 Spacer(Modifier.height(14.dp))
                 if (songs.isNotEmpty()) {
-                    ActionButton("播放全部", { onPlayAll(songs) }, modifier = Modifier.focusRequester(firstFocus), primary = true)
+                    ActionButton(
+                "播放全部",
+                { onPlayAll(songs) },
+                modifier = Modifier
+                    .focusRequester(firstFocus)
+                    .onFocusChanged { if (it.isFocused) gotFocus = true },
+                primary = true,
+            )
                 }
             }
         }

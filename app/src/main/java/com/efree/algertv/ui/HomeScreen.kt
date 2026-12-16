@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.efree.algertv.data.Api
@@ -56,11 +57,15 @@ fun HomeScreen(
 
     // 内置音源没有「每日推荐」，原来的条件会让首屏永远拿不到焦点（遥控器按了没反应）
     val kick by com.efree.algertv.UiFocus.signal.collectAsState()
+    // 只补「首次挂载 requester 还没 attach」的失败：焦点一旦落下就停手，不再把用户挪走的方向拽回
+    var gotFocus by remember { mutableStateOf(false) }
     LaunchedEffect(kick, overlayOpen) {
         if (overlayOpen) return@LaunchedEffect
+        gotFocus = false
         repeat(3) {
+            if (gotFocus) return@LaunchedEffect
             runCatching { firstFocus.requestFocus() }
-            kotlinx.coroutines.delay(400)
+            kotlinx.coroutines.delay(200)
         }
     }
 
@@ -96,7 +101,13 @@ fun HomeScreen(
                                 subtitle = item.playCountText.ifBlank { null },
                                 cover = item.cover,
                                 onClick = { onOpenPlaylist(item) },
-                                modifier = if (i == 0) Modifier.focusRequester(firstFocus) else Modifier,
+                                modifier = if (i == 0) {
+                                    Modifier
+                                        .focusRequester(firstFocus)
+                                        .onFocusChanged { if (it.isFocused) gotFocus = true }
+                                } else {
+                                    Modifier
+                                },
                             )
                         }
                     }
@@ -106,7 +117,14 @@ fun HomeScreen(
                 item {
                     SectionTitle("排行榜", subtitle = if (Api.isBuiltin) "内置 ${toplists.size} 个榜单，全部铺在一屏" else "飙升、热歌、新歌")
                     // 4 列铺开：16 个榜一屏看全，遥控器四向都能走到，不用横向翻
-                    ChartGrid(toplists, onOpenPlaylist, columns = 4)
+                    // 没有推荐位时（内置音源）焦点就落在榜单第一项，别再去问一个不存在的 requester
+                    ChartGrid(
+                        toplists,
+                        onOpenPlaylist,
+                        columns = 4,
+                        firstFocus = if (recommend.isEmpty()) firstFocus else null,
+                        onFirstFocused = { gotFocus = true },
+                    )
                     Spacer(Modifier.height(18.dp))
                 }
                 if (Api.isBuiltin) {
