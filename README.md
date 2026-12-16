@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.30.0-orange)
+![version](https://img.shields.io/badge/version-2.30.1-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -133,8 +133,7 @@ app/src/main/java/com/efree/algertv/
 | 状态 | 行为 |
 |---|---|
 | 小智在前台 | 不绑 50860，语音流整段让给小智，等它退下去再接管 |
-| 小智在后台 | 空闲 3 秒即释放端口，给小智留出抢占机会；来包立刻重新绑上继续识别 |
-| 小智不在 / 看不到进程表 | 常驻监听，按下语音键即可收，不留空窗 |
+| 小智在后台 / 未运行 / 看不到进程表 | 常驻监听，按下语音键即可收，不留空窗 |
 
 外部入口仍是三条，小智的在线识别也照旧可用：
 
@@ -207,6 +206,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.30.1 | **让位判定真机跑通**：换成进程 importance 判定（前台 100 / 后台 125），状态变化才打日志；去掉「后台空闲 3 秒释放端口」，改为小智不在前台就常驻监听，避免每 3.6 秒出现 600 ms 收包空窗 |
 | 2.30.0 | **恢复本地离线识别 + 与小智分时让位**：LocalVoice 重新接回语音管线（14 M 中文模型 + 282 条热词），小智在前台时不占 50860、在后台时空闲 3 秒释放端口、不在时常驻监听；真机验证识别到点播全链路正常 |
 | 2.29.0 | **播放器剥离离线语音识别**：删掉 LocalVoice、 sherpa-onnx 中文模型与 so 库、录音权限，识别能力整体取消、不再单做独立语音助手 App；播放器只保留 HTTP 4533 / VOICE_PLAY / VOICE_TEXT 三个外部入口，APK 94 MB → 13.6 MB |
 | 2.28.2 | 离线识别准确率专项：加 282 条热词表（22 条指令 + 84 位歌手 + 176 首歌名）、解码换 modified_beam_search、解码前加滑动峰值自动增益、每句话 PCM 落盘供诊断；干净语音 CER 20.1%→5.5%，加噪 24.4%→9.1%，小音量 63%→14.6% |
@@ -266,6 +266,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 ## 免责声明
 
 本项目仅用于个人学习与自用设备的界面 / 播放技术验证，不提供、不存储任何音频内容；所有曲目数据来自第三方公开接口，版权归各唱片公司与权利人所有。请勿用于商业用途，下载内容请于 24 小时内删除。
+
 
 
 

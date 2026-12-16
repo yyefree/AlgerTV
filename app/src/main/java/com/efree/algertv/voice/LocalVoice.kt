@@ -45,10 +45,20 @@ object LocalVoice {
     private const val MIN_MS = 300L
     private const val RECV_TIMEOUT_MS = 200
 
-    /** 端口让位：小智的进程名关键字、空闲多久释放端口、重绑前歇多久 */
+    /** 端口让位：小智的进程名关键字、重绑前歇多久 */
     private const val XIAOZHI_KEY = "xiaozhi"
-    private const val IDLE_RELEASE_MS = 3000L
     private const val REBIND_GAP_MS = 600L
+
+    /** 小智状态变化时才打日志，避免一秒一条 */
+    private object StateLog {
+        private var last: String? = null
+        fun onChange(key: String, block: () -> Unit = {}) {
+            if (last != key) {
+                last = key
+                block()
+            }
+        }
+    }
 
     /** 小智可见性 */
     private const val XZ_UNKNOWN = 0
@@ -67,7 +77,7 @@ object LocalVoice {
 
     @Volatile private var recognizer: OnlineRecognizer? = null
     private var socket: DatagramSocket? = null
-    private var worker: Thread? = null
+    @Volatile private var worker: Thread? = null
     private var decoder: Thread? = null
 
     fun start(ctx: Context) {
@@ -168,9 +178,12 @@ object LocalVoice {
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val list = am.runningAppProcesses
         if (list == null || list.isEmpty()) {
+            StateLog.onChange("unknown:-1:-:0")
             XZ_UNKNOWN
         } else {
             var st = XZ_ABSENT
+            var imp = -1
+            var name = "-"
             for (p in list) {
                 if (p.processName.contains(XIAOZHI_KEY)) {
                     st = if (p.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
@@ -178,13 +191,24 @@ object LocalVoice {
                     } else {
                         XZ_BACKGROUND
                     }
+                    imp = p.importance
+                    name = p.processName
                     break
                 }
             }
             // Android 8+ 多数机型只返回本应用自己的进程，这种列表不能用来判断小智是否存在
-            if (st == XZ_ABSENT && list.size <= 1) XZ_UNKNOWN else st
+            if (st == XZ_ABSENT && list.size <= 1) {
+                StateLog.onChange("unknown:-1:-:${list.size}")
+                XZ_UNKNOWN
+            } else {
+                StateLog.onChange("$st:$imp:$name:${list.size}") {
+                    Log.i(TAG, "小智状态 → ${stateName(st)}（importance=$imp，进程=$name，可见进程数=${list.size}）")
+                }
+                st
+            }
         }
     } catch (t: Throwable) {
+        StateLog.onChange("unknown:$t")
         XZ_UNKNOWN
     }
 
@@ -193,8 +217,7 @@ object LocalVoice {
      *
      * 端口让位策略：
      *  - 小智在前台 → 不绑端口，等它退下去再接管；
-     *  - 小智活着但在后台 → 空闲 [IDLE_RELEASE_MS] 后放掉端口，给它留出抢的机会；
-     *  - 小智不在（或看不到进程列表）→ 常驻监听，不放端口，避免按下语音键时丢开头；
+     *  - 小智在后台 / 不在 / 看不到进程列表 → 常驻监听，按下语音键即收，不留空窗；
      *  - 绑定失败（别人占着）→ 隔一会儿再试，不刷屏。
      */
     private fun receiveLoop(app: Context) {
@@ -237,7 +260,6 @@ object LocalVoice {
             var bytes = 0
             var cur = st
             var lastProbe = System.currentTimeMillis()
-            var idleSince = lastProbe
             val capture = java.io.ByteArrayOutputStream(512 * 1024)
 
             while (worker != null) {
@@ -265,7 +287,6 @@ object LocalVoice {
                     if (capture.size() < 16 * 1024 * 1024) capture.write(packet.data, 0, packet.length)
                     bytes += packet.length
                     lastAt = now
-                    idleSince = now
                 }
 
                 // 一秒探一次小智状态就够，别每个包都查进程表
@@ -284,11 +305,7 @@ object LocalVoice {
                 }
 
                 if (!active) {
-                    // 只有确认小智在后台时才主动让端口；它不在就常驻，按下即收
-                    if (cur == XZ_BACKGROUND && now - idleSince >= IDLE_RELEASE_MS) {
-                        Log.i(TAG, "小智在后台，空闲释放语音流端口")
-                        break
-                    }
+                    // 小智在前台才让位；它在后台或不在都由我们常驻收，避免按下语音键时丢开头
                     continue
                 }
 
@@ -484,3 +501,4 @@ object LocalVoice {
         }
     }
 }
+

@@ -1009,3 +1009,30 @@ APK 13.6 MB → 94.0 MB。
 
 - `RunningAppProcessInfo` 是 `ActivityManager` 的内部类，要写全 `android.app.ActivityManager.RunningAppProcessInfo`，只写 `android.app.RunningAppProcessInfo` 编译不过。
 - 空闲释放只在「确认小智在后台」时做；早先无条件 3 秒释放会让每 3.6 秒出现 600 ms 空窗，按下语音键的前几百毫秒 PCM 直接丢，识别就断头。
+
+## 2.30.1 让位判定真机跑通（2026-12-16）
+
+2.30.0 的让位只做到了「代码写了」，没在真机上把两条分支都点亮。这次把小智进程拉起来补齐验证，同时修掉一个自伤的设计。
+
+**改了什么**
+
+| 项 | 2.30.0 | 2.30.1 |
+|---|---|---|
+| 小智在后台 | 空闲 3 秒释放端口给它抢，于是每 3.6 秒一个 600 ms 空窗 | 常驻监听，只在它到前台时让位 |
+| 状态判定 | 只判 `importance == IMPORTANCE_FOREGROUND` | `importance <= IMPORTANCE_FOREGROUND`，并把 importance/进程名/可见进程数打进日志，状态变化才打 |
+| `worker` | 普通字段（收包线程读它判断退出，可能读到旧值） | `@Volatile` |
+
+后台那圈的释放再绑定是最坑的：UDP 没有握手，端口没绑着的时候遥控器推过来的前几百毫秒 PCM 直接丢，识别就断头。让位只需要「小智要收的时候我不占」，它没在前台就别放。
+
+**真机实测（CM311-1A / Android 9 / 1280x720）**
+
+| 场景 | 日志 |
+|---|---|
+| 小智前台 | `小智状态 → 前台（importance=100，进程=com.efree.xiaozhibox，可见进程数=20）` → `小智在前台，语音流让位，暂不监听 50860` |
+| 小智退后台 6 秒内 | `小智状态 → 后台运行（importance=125，...）` → `语音流已监听 127.0.0.1:50860` |
+| 后台挂了 18 秒 | 「已监听」日志仍是 1 条，没有循环重绑 |
+| 点播回归 | 「周杰伦 晴天」→ `语音助手：识别完成` → `handle action=...VOICE_PLAY` |
+
+**设备侧的一个坑**
+
+`com.efree.xiaozhibox` 在盒子上默认是禁用状态（`pm list packages -d` 里能看到，`User 0: enabled=3 stopped=true`），所以此前 `am start` 报 `Activity class does not exist`、`monkey` 说找不到 activity。`pm enable` 之后才能拉起、才能验证。另外它的 APK 只有 728 KB（`/system/priv-app/XiaozhiBox/XiaozhiBox.apk`），是个壳，本身没有识别能力——真机验证只能覆盖「状态判定 + 让位动作」，小智内部的识别链路不在本项目里。
