@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.21.0-orange)
+![version](https://img.shields.io/badge/version-2.23.0-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -120,7 +120,11 @@ app/src/main/java/com/efree/algertv/
 
 ## 语音 / 外部点播
 
-电视盒子上的语音助手（小智、天猫/小米的自动化）不用改造成本就能点歌：AlgerTV 对外开了两个入口，一条广播或一条 `startActivity` 即可让它「张嘴就唱」，歌名会自动清洗（「播放周杰伦的晴天」→ 搜「周杰伦 晴天」），命中后自动跳到播放页。
+**App 自己就能听遥控器说话，不需要小智**：按住遥控器话筒键 → BLE → 盒子音频 HAL 解码 → `com.android.cmremote` 推到 `UDP 127.0.0.1:50860` → App 绑端口收流 → 离线识别（sherpa-onnx 流式 Zipformer 中文模型，随包内置，不联网、不要账号）→ 直接点播。实测松手到出字约 0.76 秒，「周杰伦的稻香」这类「歌手 + 歌名」最准，也认「暂停 / 继续 / 下一首 / 上一首 / 停止」。
+
+> 前提：`com.android.cmremote` 与 `xirisvc` 必须在跑（它们负责把蓝牙麦克风音频解出来），小智 App 本身可以停用。
+
+除此之外，App 对外还开了两个入口，第三方语音助手（天猫/小米自动化、Tasker）不用改造成本就能点歌：一条广播或一条 `startActivity` 即可让它「张嘴就唱」，歌名会自动清洗（「播放周杰伦的晴天」→ 搜「周杰伦 晴天」），命中后自动跳到播放页。
 
 ```bash
 # 点歌（应用在前台时用广播最省事）
@@ -179,6 +183,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.23.0 | 不用小智了：App 自己绑 `UDP 50860` 收遥控器语音流，sherpa-onnx 流式 Zipformer 离线识别（松手到出字约 0.76 秒，上一版 Vosk 要 5.66 秒），结果直接进语音点播管线；小智已停用，APK 93.9 MB |
 | 2.21.0 | 命中音源 429 就整体冷却 45 秒，不再每首歌重试 3 次、一次语音点播连打几十个请求把限流窗口越拖越长；语音点播遇限流立刻收手并提示「音源限流，请 N 秒后再点」，播放页错误也区分限流与无版权 |
 | 2.20.0 | 接入系统媒体会话：歌名 / 歌手 / 封面进 MediaMetadata，屏保与系统媒体面板终于能看到「正在播什么」，媒体键有会话可挂；取流读超时 20→8 秒、整体 22→12 秒，超时不再重试、一个码率失败即换源，切歌不再空转 40 秒「解析中」 |
 | 2.19.0 | 首屏焦点落到真实存在的卡片（内置模式没有推荐位时落榜单第一项，不再指向空气）；首页/歌单页/播放页的重复 requestFocus 改为焦点落下即停，不再把用户刚挪走的焦点拽回；播放页「⬇ 下载」按钮常驻，切歌不再让底部按钮行宽度跳动

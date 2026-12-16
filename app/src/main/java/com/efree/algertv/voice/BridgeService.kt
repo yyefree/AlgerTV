@@ -21,11 +21,13 @@ class BridgeService : Service() {
         super.onCreate()
         startForegroundSafely()
         MusicBridge.start(this)
+        LocalVoice.start(this)
         Log.i("AlgerTVVoice", "BridgeService 已启动")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         MusicBridge.start(this)
+        LocalVoice.start(this)
         return START_STICKY
     }
 

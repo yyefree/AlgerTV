@@ -2,94 +2,6 @@
 
 > 按版本倒序之外的顺序（从 1.0.0 起正向）记录实现细节、真机测试结果与踩过的坑。
 > 版本功能一览见 [README](../README.md#版本历史)。
-# Alger TV
-
-电视盒子用的第三方音乐客户端。界面向 AlgerMusicPlayer 的设计与接口规范看齐，但播放器内核、界面和遥控器交互全部按 Android TV 重写（Kotlin + Jetpack Compose + Media3 ExoPlayer），不套 WebView。
-
-- 包名：`com.efree.algertv`
-- 版本：1.1.0（versionCode 2）
-- 最低系统：Android 6.0（API 23），已在 Android 9 及以下盒子的适配路径上做兼容
-- 播放内核：Media3 ExoPlayer（音频 + MV 视频）
-
-## 音源（1.1.0 起内置）
-
-装好就能听，不用先搭服务：
-
-| 模式 | 说明 | 支持 |
-|---|---|---|
-| 内置音源（默认） | 内置公开网易云节点，开箱即用 | 搜歌、榜单、歌单全量曲目、取流、歌词、封面 |
-| 自建服务 | 自己跑 NeteaseCloudMusicApi，在设置里填地址 | 上面全部 + 每日推荐、搜歌单、MV、音源解析插件 |
-
-设置页可一键切换，内置音源拿不到播放地址时会自动回退去自建服务再试一次。
-
-## 已实现功能
-
-| 模块 | 内容 |
-|---|---|
-| 推荐首页 | 每日推荐歌单、排行榜（飙升/热歌/新歌）、热门歌单 |
-| 搜索 | 歌曲 / 歌单 / MV 三类结果，内置虚拟键盘 + 热门搜索词（不打字也能听） |
-| 歌单详情 | 封面、曲目数、播放量，一键播放全部或单曲 |
-| 播放页 | 封面、歌名、滚动歌词（含翻译对轴）、进度条、上下曲、±10 秒快进退、下载 |
-| MV | 搜索结果里的 MV 直接播放，支持视频画面 |
-| 本地音乐 | MediaStore 扫描（盒内存储 / U 盘 / 移动硬盘），点击即播 |
-| 下载 | 下载到应用私有目录，已下载列表可播放、可删除 |
-| 设置 | 配置音乐 API 地址、连接测试、下载目录查看 |
-
-遥控器交互：方向键移动焦点，确认键点选，返回键逐层退出；遥控器上的媒体键（播放/暂停/上一首/下一首）直接接管播放。
-
-## 必须先准备音乐 API 服务
-
-客户端本身不带音源，需要一套 NeteaseCloudMusicApi（AlgerMusicPlayer 用的也是这套，作者维护的 fork 是 `netease-cloud-music-api-alger`）。
-
-方式一：Docker（推荐，跑在路由器/NAS/软路由/常开的电脑上）
-
-```bash
-docker run -d --name netease-api -p 30488:30488 binaryify/netease_cloud_music_api
-```
-
-方式二：Node 直接跑
-
-```bash
-npm i -g netease-cloud-music-api-alger
-netease-cloud-music-api-alger -p 30488
-```
-
-方式三：把 AlgerMusicPlayer 桌面版开着，它本地默认就在 `127.0.0.1:30488` 起服务（只对本机，需要把它暴露到局域网，不推荐）。
-
-然后在盒子上的应用里进入「设置」→ 填写 `http://<服务所在设备IP>:30488` → 点「测试连接」。
-
-## 安装到盒子
-
-```bash
-adb connect 盒子IP:5555
-adb install -r AlgerTV-1.0.0-debug.apk
-```
-
-或者把 APK 拷到 U 盘，用盒子上的文件管理器点安装（需要允许「未知来源」）。装好后在电视桌面会出现 Alger TV，也有 Leanback banner，遥控器主页可直接进。
-
-## 代码结构
-
-```
-app/src/main/java/com/efree/algertv/
-├── MainActivity.kt        入口，权限申请、遥控器媒体键
-├── data/                  Api（NeteaseCloudMusicApi 客户端）、模型、设置、本地扫描、下载
-├── player/                PlayerEngine（ExoPlayer 播放状态机）、Lrc（歌词解析与翻译合并）
-└── ui/                    App 导航 + 各页面（首页/搜索/歌单/播放/本地/下载/设置）+ 焦点组件
-```
-
-## 已知限制
-
-- 未做账号登录：搜索、歌单、排行榜、播放都不需要登录；需要登录才可播放的曲目会提示拿不到播放地址。
-- 音源解析取决于所连 API 服务的 `@unblockneteasemusic` 插件是否开启，无版权曲目可能拿不到 URL。
-- 未做歌词逐字、未做音效均衡器；下载为原始码流直存，不写 ID3 标签。
-- 界面为 1080p 横屏设计，4K 盒子上按密度自适应。
-
-## 声明
-
-仅供学习交流，请支持正版音乐。
-
----
-
 ## 1.2.0 真机实测记录（2026-12-15）
 
 在真实电视盒子上装、跑、播过，不是"只编译通过"。
@@ -790,3 +702,22 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
 - **播放页错误文案区分原因**：限流时显示「音源限流，请 N 秒后再试」，跟「无版权 / 未解析」分开，避免误判成 App 坏了。
 - **实测**（CM311-1A / Android 9 / vc38）：模拟小智 `/search?q=周华健` → 第一次正撞限流窗口，日志 `音源限流中，停止重试：刀剑如梦`，不再空打几十个请求；等 70 秒冷却过去再点一次，`url 9749787076 刀剑如梦 -> ok`、`play 刀剑如梦 - 周华健`，播放页起播，`dumpsys media_session` 同步显示 `state=3`、`description=刀剑如梦, 周华健`，logcat 无 FATAL。
 - **已知限制**：限流期间确实没歌可放——公共 NeteaseCloudMusicApi 镜像现存的都已失效（实测 Meting 各家只给搜索不给流，vkeys 的 `url` 字段恒为 null），要彻底绕开只能给 App 加 HTTP 代理走 mihomo，或等对面限流窗口过去。截图：`docs/screenshots/voice-2.21.0.png`。
+
+## 2.23.0 — 不经过小智：App 自己接遥控器语音流，离线识别后点播（sherpa-onnx 流式）
+
+以前「语音点歌」要靠小智 App 收流再转过来，小智一停就全哑。这一版把收流和识别搬进 App 自己：遥控器话筒键 → BLE → 音频 HAL 解码 → `com.android.cmremote` 推到 `UDP 127.0.0.1:50860`（16 kHz / 16 bit / 单声道 PCM）→ App 自己绑端口收流 → 离线识别 → 走原来的 `VoiceCommands` 点播管线。全程不联网、不要账号、不依赖小智。
+
+- **取流**：`DatagramSocket` + `SO_REUSEADDR` 绑 50860。cmremote 只在「按住话筒键」期间推流，一次按键约 200 多包；第三方进程可以合法占住这个端口，与小智并存也不冲突。
+- **断句按「断流」判**：700ms 没包就收尾。上一版用 RMS 能量门限，会把一句话切成几段、识别成空。
+- **识别引擎从 Vosk 换成 sherpa-onnx 流式 Zipformer**：Vosk（`vosk-model-small-cn-0.22`）识别准但慢——3.66 秒音频要 9.5 秒才解完（0.38 倍实时），松手到出字 5.66 秒。在 S905L3A（4×A55@1.8GHz、2GB 内存）上这已经是它的上限，CPU 早已跑在 1.8GHz 最高频。
+- **换引擎后的结构**：模型 `sherpa-onnx-streaming-zipformer-zh-14M` 的 int8 三件套（encoder 21.6MB / decoder 1.9MB / joiner 1.8MB）+ tokens，首次启动解包进私有目录，之后直接加载（约 4 秒）。收流线程只管入队，常驻解码线程边收边 `acceptWaveform` + `decode`，松手只取一次结果。
+- **实测**（CM311-1A / Android 9 / vc40）：一句话音频 2440ms，`解码 758ms + 收尾 1ms`，松手到出字约 **0.76 秒**（Vosk 版 5.66 秒，快 7 倍）；识别结果「周杰伦的稻香」一字不差，随即 `handle action=VOICE_PLAY kw=周杰伦的稻香`。
+- **控制词内置**：暂停 / 继续 / 下一首 / 上一首 / 停止 走 `ACTION_CMD`，其余文本当点播关键词。
+- **小智已停用**：`pm disable-user --user 0 com.efree.xiaozhibox`（需要时 `pm enable` 还原）。`cmremote`、`xirisvc` 保留——真正把遥控器音频解出来的是它们，停掉就没有语音流了。
+- **APK 涨到 93.9 MB**（2.21.0 是 12 MB 上下）：sherpa 的四个 so（v7a 约 26MB，arm64 约 37MB）+ 25MB 模型都打进包，换来离线、免联网、低延迟。
+- **踩坑记录**：
+  - Maven Central 上没有 `com.k2fsa.sherpa.onnx` 坐标（`/com/k2-fsa/`、`/com/k2fsa/` 全 404），只能从 GitHub Release 取预编译 so、从仓库 `kotlin-api/` 取 Kotlin 源码，包名是 `com.k2fsa.sherpa.onnx`。
+  - assets 里的模型不会自动落盘，sherpa 只认真实路径，得自己解包到 `filesDir`。
+  - `acceptWaveform` 要 `FloatArray`（-1..1），16 bit PCM 必须除以 32768。
+  - 盒子上「按键有反应但一直 0 帧」是老坑：先 `svc bluetooth disable` → 等 `/dev/hidraw0` 重连 → 再 `killall audioserver`；顺序反了会一直 `Bad file descriptor`。
+- **已知限制**：14M 小模型长句会漏字，短指令和「歌手 + 歌名」最稳；能不能播出来仍取决于公共音源是否限流（`music-api.gdstudio.xyz` 的 429/521），与语音链路无关。
