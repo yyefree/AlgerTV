@@ -37,15 +37,18 @@ object Downloads {
                 val ext = url.substringBefore('?').substringAfterLast('.', "mp3").let {
                     if (it.length in 2..4) it else "mp3"
                 }
-                val file = File(LocalMusic.downloadedDir(context), "$safeName.$ext")
-                target = file
+                val dir = LocalMusic.downloadedDir(context)
+                val file = File(dir, "$safeName.$ext")
+                // 先写 .part，成功后再改名覆盖。直接写目标文件的话，这次失败会把上一版好文件删掉
+                val part = File(dir, "$safeName.$ext.part")
+                target = part
                 client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
                     // 不校验状态码的话，403/404 返回的 HTML 错误页会被当成 mp3 存下来
                     if (!resp.isSuccessful) error("下载失败：HTTP ${resp.code}")
                     val body = resp.body ?: error("下载失败：响应为空")
                     val total = body.contentLength()
                     body.byteStream().use { input ->
-                        file.outputStream().use { output ->
+                        part.outputStream().use { output ->
                             val buf = ByteArray(64 * 1024)
                             var read: Long = 0
                             while (true) {
@@ -58,7 +61,10 @@ object Downloads {
                         }
                     }
                 }
-                if (file.length() <= 0L) error("下载失败：文件为空")
+                if (part.length() <= 0L) error("下载失败：文件为空")
+                if (file.exists()) file.delete()
+                if (!part.renameTo(file)) error("下载失败：写入存储失败")
+                target = null
                 val record = DownloadRecord(
                     id = song.id,
                     name = song.name,

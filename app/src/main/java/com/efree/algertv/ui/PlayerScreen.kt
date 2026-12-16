@@ -2,6 +2,9 @@ package com.efree.algertv.ui
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +35,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +55,8 @@ import com.efree.algertv.data.Downloads
 import com.efree.algertv.data.Song
 import com.efree.algertv.player.PlayState
 import com.efree.algertv.player.PlayMode
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.efree.algertv.player.PlayerEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -57,6 +68,10 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
     var downloadHint by remember { mutableStateOf<String?>(null) }
     var downloading by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
+    val lyricFocus = remember { FocusRequester() }
+    // 歌词列表挂载后才开放「↓ 进歌词」；没歌词时给 Cancel，否则 requester 没有附着点会抛异常
+    val lyricFocusDown =
+        if (state.lyrics.isNotEmpty() && state.videoUrl == null) lyricFocus else FocusRequester.Cancel
     val modeFocus = remember { FocusRequester() }
     val sessionId by PlayerEngine.audioSessionId.collectAsState()
 
@@ -80,7 +95,7 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
             state.loading && state.error == null && state.song == null && state.mv == null ->
                 LoadingBox("解析中…")
             state.videoUrl != null -> VideoSurface(state)
-            state.song != null -> AudioSurface(state, sessionId)
+            state.song != null -> AudioSurface(state, sessionId, lyricFocus, firstFocus)
             else -> MessageBox("还没有在播放的内容")
         }
 
@@ -140,7 +155,16 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
                 up = FocusRequester.Cancel
                 down = FocusRequester.Cancel
             }
-            ActionButton("← 返回", onBack, modifier = Modifier.weight(1f).focusRequester(firstFocus).then(edgeNone), expand = true, fontSize = 14.sp)
+            ActionButton(
+                "← 返回",
+                onBack,
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(firstFocus)
+                    .focusProperties { up = FocusRequester.Cancel; down = lyricFocusDown },
+                expand = true,
+                fontSize = 14.sp,
+            )
             ActionButton("⏮ 上一首", { PlayerEngine.prev() }, modifier = Modifier.weight(1f).then(edgeNone), expand = true, fontSize = 14.sp)
             val playing = state.playing
             ActionButton(
@@ -185,7 +209,7 @@ fun PlayerScreen(state: PlayState, context: Context, onBack: () -> Unit) {
 }
 
 @Composable
-private fun AudioSurface(state: PlayState, sessionId: Int) {
+private fun AudioSurface(state: PlayState, sessionId: Int, lyricFocus: FocusRequester, backFocus: FocusRequester) {
     val song = state.song ?: return
     Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 32.dp, bottom = 104.dp)) {
         Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -227,14 +251,55 @@ private fun AudioSurface(state: PlayState, sessionId: Int) {
                 } else {
                     val listState = rememberLazyListState()
                     val currentIndex = state.lyrics.indexOfLast { it.timeMs <= state.positionMs }
-                    LaunchedEffect(currentIndex) {
-                        if (currentIndex >= 0) {
+                    val scope = rememberCoroutineScope()
+                    // 用户手动翻词后暂停自动跟随 8 秒，免得刚往上翻又被拽回当前句
+                    var follow by remember { mutableStateOf(true) }
+                    LaunchedEffect(currentIndex, follow) {
+                        if (follow && currentIndex >= 0) {
                             listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
                         }
                     }
+                    LaunchedEffect(follow) {
+                        if (!follow) {
+                            delay(8_000)
+                            follow = true
+                        }
+                    }
+                    var lyricFocused by remember { mutableStateOf(false) }
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .focusRequester(lyricFocus)
+                            .focusProperties { down = backFocus }
+                            .onFocusChanged { lyricFocused = it.isFocused }
+                            .then(
+                                if (lyricFocused) {
+                                    Modifier.border(2.dp, AccentDim, RoundedCornerShape(16.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .focusable()
+                            .onKeyEvent { e ->
+                                val step = when (e.key) {
+                                    Key.DirectionDown -> 1
+                                    Key.DirectionUp -> -1
+                                    else -> 0
+                                }
+                                if (e.type != KeyEventType.KeyDown || step == 0) return@onKeyEvent false
+                                val canScroll =
+                                    if (step > 0) listState.canScrollForward else listState.canScrollBackward
+                                if (canScroll) {
+                                    follow = false
+                                    scope.launch { listState.scrollBy(step * 150f) }
+                                    true
+                                } else {
+                                    // 翻到头就交给焦点属性，↓ 会退回底部按钮行
+                                    false
+                                }
+                            },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         itemsIndexed(state.lyrics) { i, line ->
@@ -293,6 +358,8 @@ private fun VideoSurface(state: PlayState) {
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 }
             },
+            // 浮层收起时必须解绑，否则 PlayerView 会继续占着播放器/渲染表面，切回音频后 MV 那一层还在
+            onRelease = { view -> view.player = null },
             modifier = Modifier.fillMaxSize(),
         )
         state.mv?.let { mv ->
