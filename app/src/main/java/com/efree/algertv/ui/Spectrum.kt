@@ -1,21 +1,22 @@
 package com.efree.algertv.ui
 
 import android.media.audiofx.Visualizer
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -29,8 +30,145 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * 播放页频谱：挂到 ExoPlayer 的 audio session 上，用系统 Visualizer 取 FFT，
- * 画成对数分频的柱状频谱。没权限或设备不支持时只显示一条安静的底线，不崩也不装作有声音。
+ * 频谱电平的唯一来源。
+ *
+ * 系统对同一个 audio session 只让挂一个 Visualizer，第二个实例会直接失败，
+ * 所以底部频谱柱和播放页的梦幻曲线都从这里读同一份数据，用引用计数控制挂载/释放。
+ */
+object AudioLevels {
+    const val BAR_COUNT = 48
+
+    private val _levels = mutableStateOf(FloatArray(BAR_COUNT))
+    private val _status = mutableStateOf("等待音频会话")
+
+    /** 各频带电平，0..1，低频在前 */
+    val levels: FloatArray get() = _levels.value
+    val status: String get() = _status.value
+
+    // Visualizer 的回调跑在音频线程，Compose 的 snapshot state 只能在主线程写，
+    // 否则会出现「频谱偶发卡住不动」甚至 snapshot 冲突。
+    private val main = Handler(Looper.getMainLooper())
+    private var vis: Visualizer? = null
+    private var session = 0
+    private var refs = 0
+    private val peak = FloatArray(BAR_COUNT)
+    private val floor = FloatArray(BAR_COUNT)
+
+    @Synchronized
+    fun acquire(sessionId: Int) {
+        refs++
+        if (sessionId <= 0) {
+            _status.value = "音频会话为 0"
+            return
+        }
+        if (vis != null && session == sessionId) return
+        releaseVisualizer()
+        attach(sessionId)
+    }
+
+    @Synchronized
+    fun release() {
+        refs--
+        if (refs <= 0) {
+            refs = 0
+            releaseVisualizer()
+        }
+    }
+
+    private fun releaseVisualizer() {
+        runCatching {
+            vis?.enabled = false
+            vis?.release()
+        }
+        vis = null
+        session = 0
+        for (i in 0 until BAR_COUNT) {
+            peak[i] = 0f
+            floor[i] = 0f
+        }
+    }
+
+    private fun attach(sessionId: Int) {
+        runCatching {
+            val range = Visualizer.getCaptureSizeRange()
+            val size = range[1].coerceAtMost(1024).coerceAtLeast(range[0])
+            val v = Visualizer(sessionId)
+            v.captureSize = size
+            v.setDataCaptureListener(
+                object : Visualizer.OnDataCaptureListener {
+                    override fun onWaveFormDataCapture(
+                        visualizer: Visualizer?,
+                        waveform: ByteArray?,
+                        samplingRate: Int,
+                    ) = Unit
+
+                    override fun onFftDataCapture(
+                        visualizer: Visualizer?,
+                        fft: ByteArray?,
+                        samplingRate: Int,
+                    ) {
+                        if (fft == null || fft.size < 8) return
+                        val db = bandDb(fft, BAR_COUNT)
+                        if (DEBUG_SPECTRUM) {
+                            android.util.Log.i(
+                                "AlgerTvSpectrumDb",
+                                db.joinToString(" ") { String.format("%.1f", it) },
+                            )
+                        }
+                        val old = _levels.value
+                        val next = FloatArray(BAR_COUNT)
+                        for (i in 0 until BAR_COUNT) {
+                            val cur = db[i]
+                            // 每根柱子各自跟自己的最高点与最低点（dB 包络）
+                            peak[i] = if (cur > peak[i]) cur else (peak[i] - 0.40f).coerceAtLeast(0f)
+                            floor[i] = if (cur < floor[i]) cur else (floor[i] + 0.12f).coerceAtMost(peak[i])
+                            val span = (peak[i] - floor[i]).coerceAtLeast(1.2f)
+                            // 相对自身起伏（高频段信息量小，靠它撑起变化）
+                            val rel = ((cur - floor[i]) / span).coerceIn(0f, 1f)
+                            // 绝对电平（保证低频段本来就更壮，整体有形状）
+                            val abs = ((cur - 4f) / 36f).coerceIn(0f, 1f)
+                            // 该频带本身没有内容（8 位 FFT 在 6 kHz 以上常只剩 0~2 个量化单位）就别硬撑
+                            val active = ((peak[i] - 5f) / 4f).coerceIn(0f, 1f)
+                            // 低频段更看重「本来就更壮」的绝对电平，高频段更看重自身起伏
+                            val hi = i.toFloat() / (BAR_COUNT - 1).coerceAtLeast(1)
+                            val wRel = 0.25f + 0.45f * hi
+                            val mixed = ((1f - wRel) * abs + wRel * rel) * active
+                            val target = sqrt(mixed)
+                            next[i] = if (target > old[i]) {
+                                old[i] + (target - old[i]) * 0.80f
+                            } else {
+                                old[i] + (target - old[i]) * 0.55f
+                            }
+                        }
+                        // 回到主线程再落到 Compose 状态（回调每秒 20 次左右，不必做合并）
+                        main.post {
+                            _levels.value = next
+                            _status.value = "ok"
+                        }
+                    }
+                },
+                Visualizer.getMaxCaptureRate(),
+                false,
+                true,
+            )
+            v.enabled = true
+            vis = v
+            session = sessionId
+            _status.value = "已接入会话 $sessionId"
+            android.util.Log.i("AlgerTvSpectrum", "attached session=$sessionId size=$size")
+        }.onFailure { t ->
+            runCatching { vis?.release() }
+            vis = null
+            session = 0
+            _status.value = "不可用：${t.javaClass.simpleName} ${t.message}"
+            android.util.Log.e("AlgerTvSpectrum", "attach failed session=$sessionId", t)
+        }
+    }
+}
+
+/**
+ * 播放页底部频谱：把 [AudioLevels] 的电平画成对数分频的柱状频谱。
+ * 没权限或设备不支持时只显示一条安静的底线，不崩也不装作有声音。
  *
  * 2.6.1 起电平算法改成「每根柱子各自的 dB 包络」：
  * 旧版用全局峰值做归一化，低频段的绝对幅度比高频段大两三个数量级，
@@ -41,110 +179,14 @@ fun SpectrumBars(
     sessionId: Int,
     playing: Boolean,
     modifier: Modifier = Modifier,
-    barCount: Int = 48,
+    barCount: Int = AudioLevels.BAR_COUNT,
 ) {
-    var levels by remember { mutableStateOf(FloatArray(barCount)) }
-    var status by remember { mutableStateOf("等待音频会话") }
-    val smoothing = 0.55f
-
     DisposableEffect(sessionId) {
-        var vis: Visualizer? = null
-        var lastLog = 0L
-        // Visualizer 的回调跑在音频线程，Compose 的 snapshot state 只能在主线程写，
-        // 否则会出现「频谱偶发卡住不动」甚至 snapshot 冲突。
-        val main = android.os.Handler(android.os.Looper.getMainLooper())
-        // 每根柱子各自的包络峰值与谷值（dB），换歌、换段落都能自己跟上去
-        val peak = FloatArray(barCount) { 0f }
-        val floor = FloatArray(barCount) { 0f }
-        if (sessionId > 0) {
-            runCatching {
-                val range = Visualizer.getCaptureSizeRange()
-                val size = range[1].coerceAtMost(1024).coerceAtLeast(range[0])
-                val v = Visualizer(sessionId)
-                v.captureSize = size
-                v.setDataCaptureListener(
-                    object : Visualizer.OnDataCaptureListener {
-                        override fun onWaveFormDataCapture(
-                            visualizer: Visualizer?,
-                            waveform: ByteArray?,
-                            samplingRate: Int,
-                        ) = Unit
-
-                        override fun onFftDataCapture(
-                            visualizer: Visualizer?,
-                            fft: ByteArray?,
-                            samplingRate: Int,
-                        ) {
-                            if (fft == null || fft.size < 8) return
-                            val db = bandDb(fft, barCount)
-                            if (DEBUG_SPECTRUM) {
-                                val nowMs = System.currentTimeMillis()
-                                if (nowMs - lastLog > 1000) {
-                                    lastLog = nowMs
-                                    android.util.Log.i(
-                                        "AlgerTvSpectrumDb",
-                                        db.joinToString(" ") { String.format("%.1f", it) },
-                                    )
-                                }
-                            }
-                            val old = levels
-                            val next = FloatArray(barCount)
-                            for (i in 0 until barCount) {
-                                val cur = db[i]
-                                // 每根柱子各自跟自己的最高点与最低点（dB 包络）
-                                peak[i] = if (cur > peak[i]) cur else (peak[i] - 0.40f).coerceAtLeast(0f)
-                                floor[i] = if (cur < floor[i]) cur else (floor[i] + 0.12f).coerceAtMost(peak[i])
-                                val span = (peak[i] - floor[i]).coerceAtLeast(1.2f)
-                                // 相对自身起伏（高频段信息量小，靠它撑起变化）
-                                val rel = ((cur - floor[i]) / span).coerceIn(0f, 1f)
-                                // 绝对电平（保证低频段本来就更壮，整体有形状）
-                                val abs = ((cur - 4f) / 36f).coerceIn(0f, 1f)
-                                // 该频带本身没有内容（8 位 FFT 在 6 kHz 以上常只剩 0~2 个量化单位）就别硬撑
-                                val active = ((peak[i] - 5f) / 4f).coerceIn(0f, 1f)
-                                // 低频段更看重「本来就更壮」的绝对电平，高频段更看重自身起伏，
-                                // 否则 6 kHz 以上那点 1~2 dB 的差别会被低频压成一条直线
-                                val hi = i.toFloat() / (barCount - 1).coerceAtLeast(1)
-                                val wRel = 0.25f + 0.45f * hi
-                                val mixed = ((1f - wRel) * abs + wRel * rel) * active
-                                val target = sqrt(mixed)
-                                next[i] = if (target > old[i]) {
-                                    old[i] + (target - old[i]) * 0.80f
-                                } else {
-                                    old[i] + (target - old[i]) * smoothing
-                                }
-                            }
-                            // 回到主线程再落到 Compose 状态（回调每秒 20 次左右，不必做合并）
-                            main.post {
-                                levels = next
-                                status = "ok"
-                            }
-                        }
-                    },
-                    Visualizer.getMaxCaptureRate(),
-                    false,
-                    true,
-                )
-                v.enabled = true
-                vis = v
-                status = "已接入会话 $sessionId"
-                android.util.Log.i("AlgerTvSpectrum", "attached session=$sessionId size=$size")
-            }.onFailure { t ->
-                runCatching { vis?.release() }
-                vis = null
-                status = "不可用：${t.javaClass.simpleName} ${t.message}"
-                android.util.Log.e("AlgerTvSpectrum", "attach failed session=$sessionId", t)
-            }
-        } else {
-            status = "音频会话为 0"
-        }
-        onDispose {
-            main.removeCallbacksAndMessages(null)
-            runCatching {
-                vis?.enabled = false
-                vis?.release()
-            }
-        }
+        AudioLevels.acquire(sessionId)
+        onDispose { AudioLevels.release() }
     }
+    val levels = AudioLevels.levels
+    val status = AudioLevels.status
 
     Box(
         modifier = modifier
@@ -152,7 +194,7 @@ fun SpectrumBars(
             .background(Color(0x14FFFFFF)),
     ) {
         if (status != "ok") {
-            androidx.compose.material3.Text(
+            Text(
                 text = "频谱不可用（$status）",
                 color = TextDim,
                 fontSize = 10.sp,
@@ -182,7 +224,7 @@ fun SpectrumBars(
                     brush = brush,
                     topLeft = Offset(x, size.height - h),
                     size = Size(barWidth, h),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
+                    cornerRadius = CornerRadius(radius, radius),
                 )
             }
         }

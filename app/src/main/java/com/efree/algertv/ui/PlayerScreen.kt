@@ -250,9 +250,12 @@ private fun AudioSurface(state: PlayState, sessionId: Int, lyricFocus: FocusRequ
             // 歌词：右侧一整栏，水平居中，字号加大
             Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (state.lyrics.isEmpty()) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text("暂无歌词", color = TextDim, fontSize = 20.sp)
-                    }
+                    // 没歌词就放梦幻曲线：波线与光晕实时跟着这首歌的能量走
+                    DreamWave(
+                        sessionId = sessionId,
+                        playing = state.playing,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
                 } else {
                     val listState = rememberLazyListState()
                     val currentIndex = state.lyrics.indexOfLast { it.timeMs <= state.positionMs }
