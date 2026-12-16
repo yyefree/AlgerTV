@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.29.0-orange)
+![version](https://img.shields.io/badge/version-2.30.0-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -40,7 +40,7 @@
 | 本地音乐 | MediaStore 扫描（盒内存储 / U 盘 / 移动硬盘），同目录同名 `.lrc` 自动挂歌词；1 分钟以内的语音录音片段自动隐藏 |
 | 下载 | 下载到应用私有目录，已下载列表可播放、可删除 |
 | MV | 搜索结果里的 MV 直接播放（需自建音源） |
-| 语音点播 | 广播 / Activity 拉起即点歌、点 MV、控播放；小智识别完直接放。**识别本体已剥离**（2.29.0），播放器只做「收一句话」 |
+| 语音点播 | 广播 / Activity 拉起即点歌、点 MV、控播放；小智识别完直接放。2.30.0 起自带离线识别，小智在前台时自动让位 |
 | 发现 | 国外免费音源：**Audius**（去中心化独立音乐库，trending/搜索）、**ccMixter**（CC 授权混音器乐）、**网络电台**（Radio Browser 全球公开流，点开即播）；免注册免 key，直链直接进播放器 |
 | 设置 | 音源模式切换、自建 API 地址、连接测试、版本信息 |
 
@@ -107,7 +107,7 @@ app/src/main/java/com/efree/algertv/
 │   ├── Models.kt            # 数据模型
 │   └── Settings.kt          # SharedPreferences 配置
 ├── voice/
-│   ├── VoiceAssistant.kt     # 外部文本的浮层展示与分发（识别已剥离）
+│   ├── VoiceAssistant.kt     # 浮层展示与指令分发
 │   ├── VoiceCommands.kt     # 点播入口：关键词清洗、选曲打分、取流重试
 │   ├── MusicBridge.kt       # 本地冒充 xz-music 服务，接小智的点歌请求
 │   └── BridgeService.kt     # 前台常驻服务 + 开机自启，保证桥一直在
@@ -128,9 +128,15 @@ app/src/main/java/com/efree/algertv/
 
 ## 语音 / 外部点播
 
-**2.29.0 起播放器不再自带语音识别。** 原来那条「按住话筒键 → UDP 50860 收 PCM → sherpa-onnx 离线识别」的链路已整段剥离（连同 14 M 中文模型、onnxruntime / sherpa so 库、录音权限），APK 从 94 MB 降到 13.6 MB。**语音识别在 AlgerTV 这条线上就此取消，也不再单做独立语音助手 App**——点歌只走「外部把一句话送进来」这一头（小智在线识别、adb、自动化）。
+**2.30.0 起恢复本地离线识别，并和小智按前后台分时让位。** 链路仍是「按住话筒键 → UDP 127.0.0.1:50860 收 16 kHz PCM → sherpa-onnx 流式中文模型（14 M int8 + 282 条热词）」，全程在盒子本机跑、不联网。为了不和同一个遥控器的语音键打架，端口按状态取舍：
 
-剥离后播放器对外还是一个可被遥控的曲库，入口三条：
+| 状态 | 行为 |
+|---|---|
+| 小智在前台 | 不绑 50860，语音流整段让给小智，等它退下去再接管 |
+| 小智在后台 | 空闲 3 秒即释放端口，给小智留出抢占机会；来包立刻重新绑上继续识别 |
+| 小智不在 / 看不到进程表 | 常驻监听，按下语音键即可收，不留空窗 |
+
+外部入口仍是三条，小智的在线识别也照旧可用：
 
 | 入口 | 用途 |
 |---|---|
@@ -201,6 +207,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.30.0 | **恢复本地离线识别 + 与小智分时让位**：LocalVoice 重新接回语音管线（14 M 中文模型 + 282 条热词），小智在前台时不占 50860、在后台时空闲 3 秒释放端口、不在时常驻监听；真机验证识别到点播全链路正常 |
 | 2.29.0 | **播放器剥离离线语音识别**：删掉 LocalVoice、 sherpa-onnx 中文模型与 so 库、录音权限，识别能力整体取消、不再单做独立语音助手 App；播放器只保留 HTTP 4533 / VOICE_PLAY / VOICE_TEXT 三个外部入口，APK 94 MB → 13.6 MB |
 | 2.28.2 | 离线识别准确率专项：加 282 条热词表（22 条指令 + 84 位歌手 + 176 首歌名）、解码换 modified_beam_search、解码前加滑动峰值自动增益、每句话 PCM 落盘供诊断；干净语音 CER 20.1%→5.5%，加噪 24.4%→9.1%，小音量 63%→14.6% |
 | 2.28.0 | 离线语音识别独立成「语音助手」：`LocalVoice`（识别）→ `VoiceAssistant`（会话/展示/分发）→ `VoiceCommands`（执行）三层解耦，说话时半透明浮层实时显示识别文字，说完 2.6 秒自动收起；小智的文本也走同一块浮层 |
@@ -259,6 +266,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 ## 免责声明
 
 本项目仅用于个人学习与自用设备的界面 / 播放技术验证，不提供、不存储任何音频内容；所有曲目数据来自第三方公开接口，版权归各唱片公司与权利人所有。请勿用于商业用途，下载内容请于 24 小时内删除。
+
 
 
 

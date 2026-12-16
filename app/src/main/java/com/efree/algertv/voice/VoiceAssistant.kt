@@ -9,8 +9,9 @@ import androidx.compose.runtime.mutableStateOf
 /**
  * 语音助手：外部识别结果的「展示 + 分发」层。
  *
- * 离线识别（UDP 50860 收 PCM + sherpa-onnx）已从播放器剥离，并且独立语音助手方案也已取消：
- * 语音识别在 AlgerTV 这条线上到此为止，只接收外部送来的文字。
+ * 离线识别（UDP 50860 收 PCM + sherpa-onnx）在小智退到后台时由播放器接管，
+ * 小智在前台时自动让位给它自己那套在线识别（见 [LocalVoice]）。
+ * 外加两个外部入口，文字从哪来都往 [showExternal] 丢一行就行。
  * 播放器这边只保留两个入口：
  *
  *   小智在线识别    [MusicBridge]  HTTP 127.0.0.1:4533 → 本文件
@@ -37,6 +38,25 @@ object VoiceAssistant {
     private val _ui = mutableStateOf(Ui())
 
     val ui: Ui get() = _ui.value
+
+    /** 按住话筒键，开始一段（小智在后台时由本应用识别） */
+    fun begin() {
+        Log.i(TAG, "语音助手：开始聆听")
+        post {
+            _ui.value = Ui(visible = true, listening = true, text = "", status = "正在聆听…")
+        }
+    }
+
+    /** 识别中的临时结果，边说边变 */
+    fun partial(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        post {
+            val cur = _ui.value
+            if (cur.visible && cur.listening && cur.text == t) return@post
+            _ui.value = cur.copy(visible = true, listening = true, text = t, status = "正在聆听…")
+        }
+    }
 
     /**
      * 一句话结束：先把最终文字摆上去，再交给命令层。

@@ -966,3 +966,46 @@ Failed to connect to /192.168.9.9:4533`（fnOS 那台没开机）。
 | 小智链路 | `GET /search` 返回 200，日志 `小智点播 → kw=周杰伦 晴天`，正常进搜索 |
 | 进程稳定性 | 单进程常驻，无重启、无崩溃 |
 
+
+## 2.30.0 恢复离线识别并与小智分时让位（2026-12-16）
+
+2.29.0 把识别整段剥离后，盒子上的语音键只剩小智一条路；小智不在时遥控器就没有识别。本版按「小智在后台时播放器自己识别，小智在前台时让位」把它接回来。
+
+**恢复的东西**
+
+| 内容 | 说明 |
+|---|---|
+| `voice/LocalVoice.kt` | 采集 + 流式识别，UDP 127.0.0.1:50860 收 16 kHz/16 bit 单声道 PCM |
+| `assets/sherpa-cn-14m/` | encoder 20.6 MB + decoder 1.8 MB + joiner 1.7 MB + tokens + 282 条热词 |
+| `jniLibs/{arm64-v8a,armeabi-v7a}` | onnxruntime / sherpa-onnx c-api / cxx-api / jni 共 8 个 so |
+| `com/k2fsa/sherpa/onnx/` | 6 个 Kotlin 绑定 |
+| `RECORD_AUDIO` | 权限加回 manifest |
+
+APK 13.6 MB → 94.0 MB。
+
+**让位策略（本版新增的核心逻辑）**
+
+`xiaozhiState()` 把 `ActivityManager.runningAppProcesses` 归成四态：前台 / 后台 / 未运行 / 不可见。注意 Android 8+ 多数机型只返回本应用自己的进程，所以列表只剩自己一条时一律判「不可见」，不乱猜。
+
+| 状态 | 行为 |
+|---|---|
+| 前台 | 不绑端口，1.5 秒轮询一次，等它退下去 |
+| 后台 | 监听中且空闲满 3 秒 → 释放端口，让它有机会抢；来包则继续收 |
+| 未运行 | 常驻监听，不留空窗 |
+| 不可见 | 同「未运行」，退化为常驻 |
+| 绑定失败 | 2 秒后重试，日志只打一次不刷屏 |
+
+收包线程里每 1 秒采样一次小智状态（不逐包查进程表），一旦切到前台立刻 `break` 让出 socket，正在录的一句补一个 `END` 交给解码线程收尾。
+
+**真机实测（CM311-1A / Android 9 / 1280x720）**
+
+| 项 | 结果 |
+|---|---|
+| 启动 | `小智可见性：未运行` → `语音流已监听 127.0.0.1:50860`，模型 3967 ms 就绪（热词已加载） |
+| 识别→点播 | 广播注入「周杰伦 晴天」，浮层显示「已识别」，命中 85 首、开播《晴天-金布袋》 |
+| 端口扫描 | `grep -c c6cc /proc/net/udp` 在 shell 侧为 0 —— Android 9 起 `/proc/net/*` 对非同 uid 隐藏 socket，这条不能当判据，改用日志验证 |
+
+**坑**
+
+- `RunningAppProcessInfo` 是 `ActivityManager` 的内部类，要写全 `android.app.ActivityManager.RunningAppProcessInfo`，只写 `android.app.RunningAppProcessInfo` 编译不过。
+- 空闲释放只在「确认小智在后台」时做；早先无条件 3 秒释放会让每 3.6 秒出现 600 ms 空窗，按下语音键的前几百毫秒 PCM 直接丢，识别就断头。

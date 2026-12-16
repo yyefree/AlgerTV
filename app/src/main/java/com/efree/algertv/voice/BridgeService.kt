@@ -13,7 +13,7 @@ import android.util.Log
 
 /**
  * 常驻的前台服务：只为把「假 xz-music」服务挂在进程里。
- * 离线语音识别已从播放器剥离（见 README），这里只保留接收外部文本/HTTP 点播的通道。
+ * 同时拉起离线识别：小智在后台时由本应用自己识别，小智在前台时自动让位（见 LocalVoice）。
  * 盒子重启、或者 AlgerTV 界面被清掉之后，语音点歌依旧能转发过来。
  */
 class BridgeService : Service() {
@@ -22,11 +22,13 @@ class BridgeService : Service() {
         super.onCreate()
         startForegroundSafely()
         MusicBridge.start(this)
+        LocalVoice.start(this)
         Log.i("AlgerTVVoice", "BridgeService 已启动")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         MusicBridge.start(this)
+        LocalVoice.start(this)
         return START_STICKY
     }
 
@@ -87,4 +89,5 @@ class BootReceiver : BroadcastReceiver() {
         }
     }
 }
+
 
