@@ -1071,3 +1071,40 @@ APK 13.6 MB → 94.0 MB。
 | 语音点播 | 「周杰伦 晴天」→ 识别完成 → `song hits=85` → 开播 |
 | 控制指令 | `VOICE_CMD next` / `pause` 均收到并执行，无 wrong-thread 异常 |
 | 编译 | 零 warning、零 error |
+
+## 2.30.3 第二轮审查：数据层与音源传输（2026-12-17）
+
+2.30.2 通读的是语音链路，这一轮换到 `data/` 下的音源与网络层，改了 5 处，其中 2 处属于「时间久了才显形」的问题。
+
+**真会咬人的两处**
+
+| 位置 | 问题 | 修法 |
+|---|---|---|
+| `Api.CustomApi.raw` / `BuiltinSource.fetch` / `DirectSources.get` | 三个音源对象全用 `newCall().execute()`（阻塞版）。外层 `withTimeoutOrNull` 超时时协程确实被取消了，但这个 IO 线程还趴在 socket 上一直读到 readTimeout / callTimeout 才放手。切歌时连着几个源超时，线程池被「已经没人要的请求」占住，后面真要发的请求只能排队——表现就是越切越慢 | 新增 `data/HttpCalls.kt` 的 `Call.awaitReply()`：改用 `enqueue` + `suspendCancellableCoroutine`，协程取消时直接 `call.cancel()`，socket 立刻关掉。三处传输层统一换掉 |
+| `BuiltinSource.idSource` | 「id → 曲库」的线索表只增不删，搜过上百次就是几万条常驻内存，盒子挂几天不重启会一直涨 | 加 `ID_SOURCE_MAX = 4000` 水位线，满了整体清空（丢了顶多退化成按网易云取流，成本极低） |
+
+**其余三处**
+
+| 位置 | 问题 | 修法 |
+|---|---|---|
+| `DirectSources.urlCache` / `audiusIds` | 同样无上限：直链缓存只在「用到某首时顺手删自己」这一条清理路径，Audius 的 base58 id 表更是只写不删 | 直链缓存加 `URL_CACHE_MAX = 400`：满了先扫掉全部过期项，还满再清空；Audius id 表加 `AUDIUS_ID_MAX = 1000`，满了清空靠重连找回 |
+| `Api.formatCount` | `String.format("%.1f万")` 没带 Locale，系统语言改成阿拉伯语 / 德语后小数点和数字形态都会变，播放量显示成看不懂的东西 | 固定 `Locale.CHINA` |
+| 三处 UA 常量 | `AlgerTV/2.9`、`AlgerTV/2.24`、`AlgerTV/1.1` 三份硬编码，和真实版本早就脱节，出问题看服务端日志也认不出是谁 | 开 `buildConfig = true`，统一读 `BuildConfig.VERSION_NAME`；直连源保留 `Mozilla/5.0 (Linux; Android 9)` 前缀（酷我 / 5sing 按 UA 判客户端，前缀不能动） |
+
+另外 `CustomApi.raw` 拼接 base 时补了 `trimEnd('/')`，设置里地址带尾斜杠不会再拼出 `//search`。
+
+**真机回归（CM311-1A / Android 9）**
+
+| 项 | 结果 |
+|---|---|
+| 启动 | 让位逻辑不变：`小智状态 → 后台运行（importance=125）` → `语音流已监听 50860` |
+| 四源并行搜索 | 酷我 21 首 / Jamendo 1 首 / Audius 7 首 / 5sing 无结果，全部走新的 `awaitReply()` 返回正常 |
+| 语音点播 | 「周杰伦 晴天」→ `song hits=85` → `url 2000256795835 晴天 -> ok` → 开播，耗时与 2.30.2 持平 |
+| 连切两首 | `VOICE_CMD next` ×2 → 播到《晴天（吉他版）》00:03，封面/歌词/频谱同步刷新 |
+| 编译 | 零 warning、零 error |
+
+**已知但没动**
+
+- `MusicBridge.handle()` 的 `while(true)` 读 HTTP 头没有行数上限（本地回环，风险低）。
+- `Downloads.save()` 是 read-modify-write，无并发保护；同时点两首下载理论上会丢一条记录（遥控器操作实际很难触发）。
+- `VoiceCommands.suffixNoise` 会剥单字「吧/呢/哈/哦/呀」，可能误伤歌名（未复现）。

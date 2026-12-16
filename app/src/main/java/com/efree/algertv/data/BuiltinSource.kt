@@ -35,7 +35,7 @@ import kotlin.random.Random
 object BuiltinSource {
     const val BASE = "https://music-api.gdstudio.xyz/api.php"
     private const val METING = "https://api.i-meto.com/meting/api"
-    private const val UA = "AlgerTV/2.9"
+    private val UA = MUSIC_UA
     private const val MAX_TRY = 3
     private const val TAG = "AlgerTVSrc"
 
@@ -163,6 +163,19 @@ object BuiltinSource {
     /** 这首歌搜出来时属于哪个库，取流时不至于串库 */
     private val idSource = ConcurrentHashMap<Long, String>()
 
+    /**
+     * 这张表只是「id → 曲库」的线索，丢了顶多退化成按网易云取流，代价极小；
+     * 但它原来只增不删，盒子挂几天、搜过上百次以后就是几万条常驻内存。
+     * 到上限整体清空最省事，下一次搜索会把用得到的重新填回来。
+     */
+    private const val ID_SOURCE_MAX = 4000
+
+    private fun rememberSource(id: Long, source: String) {
+        if (id <= 0 || source.isBlank()) return
+        if (idSource.size >= ID_SOURCE_MAX) idSource.clear()
+        idSource[id] = source
+    }
+
     // ---------------------------------------------------------------- 传输层
 
     /**
@@ -189,24 +202,23 @@ object BuiltinSource {
         for (attempt in 1..MAX_TRY) {
             try {
                 val request = Request.Builder().url(url).header("User-Agent", UA).build()
-                client.newCall(request).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    if (resp.isSuccessful) {
-                        when {
-                            body.isBlank() -> lastError = "返回为空"
-                            body.startsWith("<") -> lastError = "被网关拦截"
-                            else -> return@withContext body
-                        }
-                    } else {
-                        lastError = "HTTP ${resp.code}"
-                        if (resp.code == 429) {
-                            cooldownUntil = System.currentTimeMillis() + COOLDOWN_MS
-                            Log.w(TAG, "接口限流 429，进入 ${COOLDOWN_MS / 1000}s 冷却")
-                            throw Api.ApiException("音源限流，请稍后再试")
-                        }
-                        if (resp.code in 400..499) {
-                            throw Api.ApiException("音源拒绝了请求（${resp.code}）")
-                        }
+                val reply = client.newCall(request).awaitReply()
+                val body = reply.body
+                if (reply.isSuccessful) {
+                    when {
+                        body.isBlank() -> lastError = "返回为空"
+                        body.startsWith("<") -> lastError = "被网关拦截"
+                        else -> return@withContext body
+                    }
+                } else {
+                    lastError = "HTTP ${reply.code}"
+                    if (reply.code == 429) {
+                        cooldownUntil = System.currentTimeMillis() + COOLDOWN_MS
+                        Log.w(TAG, "接口限流 429，进入 ${COOLDOWN_MS / 1000}s 冷却")
+                        throw Api.ApiException("音源限流，请稍后再试")
+                    }
+                    if (reply.code in 400..499) {
+                        throw Api.ApiException("音源拒绝了请求（${reply.code}）")
                     }
                 }
             } catch (e: Api.ApiException) {
@@ -278,7 +290,7 @@ object BuiltinSource {
             ?: return null
         val id = raw.toLongOrNull() ?: (FAKE_ID_BASE + (raw.hashCode().toLong() and 0x3FFFFFFFL))
         val server = serverInUrl.find(url)?.groupValues?.get(1)
-        if (server != null) idSource[id] = server
+        if (server != null) rememberSource(id, server)
         return Song(
             id = id,
             name = str("title").ifBlank { str("name").ifBlank { "未知歌曲" } },
@@ -357,7 +369,7 @@ object BuiltinSource {
                 cover = null,
                 durationMs = 0,
             )
-            if (song.id > 0) idSource[song.id] = sourceId
+            rememberSource(song.id, sourceId)
             song to o.str("pic_id")
         }.filter { it.first.id > 0 }
         if (rows.isEmpty()) return emptyList()
@@ -401,7 +413,7 @@ object BuiltinSource {
         )
         val tracks = arr(pl["tracks"]).mapNotNull { (it as? JsonObject)?.songOf() }
             .filter { it.id > 0 }
-        tracks.forEach { idSource[it.id] = "netease" }
+        tracks.forEach { rememberSource(it.id, "netease") }
         return item to tracks
     }
 

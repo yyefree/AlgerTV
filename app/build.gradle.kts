@@ -13,8 +13,8 @@ android {
         applicationId = "com.efree.algertv"
         minSdk = 23
         targetSdk = 34
-        versionCode = 51
-        versionName = "2.30.2"
+        versionCode = 52
+        versionName = "2.30.3"
     }
 
     buildTypes {
@@ -35,6 +35,8 @@ android {
 
     buildFeatures {
         compose = true
+        // 音源请求里的 UA 要带真实版本号，别再靠手写常量跟着版本跑
+        buildConfig = true
     }
 
     packaging {

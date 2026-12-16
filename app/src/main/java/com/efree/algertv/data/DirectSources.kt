@@ -42,7 +42,8 @@ import kotlin.random.Random
 object DirectSources {
 
     private const val TAG = "AlgerTVSrc"
-    private const val UA = "Mozilla/5.0 (Linux; Android 9) AlgerTV/2.24"
+    // 酷我 / 5sing 会按 UA 判客户端，Mozilla 前缀不能动，版本号跟在后面
+    private val UA = "Mozilla/5.0 (Linux; Android 9) $MUSIC_UA"
 
     // 每个源占 1e12 一段，互不重叠，也不和网易云的歌曲 id（9 位以内）撞车
     private const val SEG = 1_000_000_000_000L
@@ -58,7 +59,34 @@ object DirectSources {
     // 直链带签名/时效，必须记时间戳：早先这里是永久缓存，过一阵再播同一首会直接 403
     private val urlCache = ConcurrentHashMap<Long, Pair<String, Long>>()
     private const val URL_TTL_MS = 30 * 60 * 1000L
+
+    /**
+     * 直链缓存上限。原来只有「用到某首时顺手删自己」这一条清理路径，
+     * 搜过的每一首都在表里躺着，盒子长期不重启就一直涨；这里加个水位线，
+     * 满了先把过期的全扫掉，还满再清空——清空的代价只是下次多签一次直链。
+     */
+    private const val URL_CACHE_MAX = 400
+
+    private fun putUrl(id: Long, url: String) {
+        if (id <= 0 || url.isBlank()) return
+        if (urlCache.size >= URL_CACHE_MAX) {
+            val now = System.currentTimeMillis()
+            urlCache.entries.removeAll { now - it.value.second >= URL_TTL_MS }
+            if (urlCache.size >= URL_CACHE_MAX) urlCache.clear()
+        }
+        urlCache[id] = url to System.currentTimeMillis()
+    }
+
     private val audiusIds = ConcurrentHashMap<Long, String>()
+
+    /** Audius 的真 id 是 base58 串，只能留在内存里；同样要设上限，满了清空靠重连找回 */
+    private const val AUDIUS_ID_MAX = 1000
+
+    private fun rememberAudius(id: Long, real: String) {
+        if (real.isBlank()) return
+        if (audiusIds.size >= AUDIUS_ID_MAX) audiusIds.clear()
+        audiusIds[id] = real
+    }
 
     /** 这个 id 是不是直连源编出来的 */
     fun kindOf(id: Long): String? = when (id) {
@@ -79,11 +107,11 @@ object DirectSources {
         withContext(Dispatchers.IO) {
             val builder = Request.Builder().url(url).header("User-Agent", UA)
             headers.forEach { (k, v) -> builder.header(k, v) }
-            client.newCall(builder.build()).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) throw Api.ApiException("HTTP ${resp.code}")
-                body
-            }
+            // 可取消：四个源并行搜时，谁先凑够数就把其余 Call 直接 cancel 掉，
+            // 不再让它们的线程趴在 socket 上等满超时
+            val reply = client.newCall(builder.build()).awaitReply()
+            if (!reply.isSuccessful) throw Api.ApiException("HTTP ${reply.code}")
+            reply.body
         }
 
     private fun JsonObject.str(key: String): String =
@@ -199,7 +227,7 @@ object DirectSources {
                 ?: audiusRelookup(song)?.let { audiusStream(it) }
             else -> null
         }
-        if (!url.isNullOrBlank()) urlCache[song.id] = url to System.currentTimeMillis()
+        if (!url.isNullOrBlank()) putUrl(song.id, url)
         return url
     }
 
@@ -217,7 +245,7 @@ object DirectSources {
         val rows = runCatching { audiusSearch(keyword, 10) }.getOrDefault(emptyList())
         val hit = rows.firstOrNull { it.name == song.name } ?: rows.firstOrNull() ?: return null
         val real = audiusIds[hit.id] ?: return null
-        audiusIds[song.id] = real
+        rememberAudius(song.id, real)
         Log.i(TAG, "Audius 重连：${song.name} -> $real")
         return real
     }
@@ -473,7 +501,7 @@ object DirectSources {
             if (raw.isBlank()) continue
             if ((o["is_streamable"] as? JsonPrimitive)?.contentOrNull == "false") continue
             val id = AUDIUS + (raw.hashCode().toLong() and 0xFFFFFFFFL) % SEG
-            audiusIds[id] = raw
+            rememberAudius(id, raw)
             val artwork = o["artwork"].obj()
             out += Song(
                 id = id,

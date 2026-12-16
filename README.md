@@ -3,7 +3,7 @@
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Android%20TV-3DDC84)
 ![minSdk](https://img.shields.io/badge/minSdk-23%20(Android%206.0)-blue)
-![version](https://img.shields.io/badge/version-2.30.2-orange)
+![version](https://img.shields.io/badge/version-2.30.3-orange)
 ![kotlin](https://img.shields.io/badge/Kotlin-2.1%20%2B%20Compose-7F52FF)
 
 一个给**电视盒子**用的网易云音乐客户端。界面取材于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 的信息结构与交互习惯，但**没有套 WebView 壳**：播放内核、界面、遥控器焦点全部用 Kotlin + Jetpack Compose + Media3 ExoPlayer 原生重写，专为国产老盒子（Android 9 及以下、armv7、1080p 或 720p）适配。
@@ -206,6 +206,7 @@ adb shell "am start -n com.efree.xiaozhibox/.MainActivity"
 
 | 版本 | 内容 |
 |---|---|
+| 2.30.3 | **第二轮审查（数据层）**：音源请求从阻塞 execute() 改为可取消的 enqueue，超时真的能掐断 socket（原来超时后线程还占着到 readTimeout）；idSource / audiusIds / urlCache 三张只增不删的内存表加水位线，长期运行不再持续涨；播放量格式化固定 Locale.CHINA；UA 改为读 BuildConfig 真实版本号 |
 | 2.30.2 | **代码审查修复**：dumpCapture 清理逻辑反了（一直删最新的 5 个、旧的全留）改为只留最近 5 条并挪到独立线程；socket/decoder 补 @Volatile；nsureModel 校验三个 onnx；模型加载失败可重试；ctx.mainLooper（API 28+）改为 Looper.getMainLooper()，符合 minSdk 23；PlayerEngine 的 pause/seek 加主线程投递；MusicBridge 404 状态行修正 |
 | 2.30.1 | **让位判定真机跑通**：换成进程 importance 判定（前台 100 / 后台 125），状态变化才打日志；去掉「后台空闲 3 秒释放端口」，改为小智不在前台就常驻监听，避免每 3.6 秒出现 600 ms 收包空窗 |
 | 2.30.0 | **恢复本地离线识别 + 与小智分时让位**：LocalVoice 重新接回语音管线（14 M 中文模型 + 282 条热词），小智在前台时不占 50860、在后台时空闲 3 秒释放端口、不在时常驻监听；真机验证识别到点播全链路正常 |

@@ -12,6 +12,7 @@ import kotlinx.serialization.json.contentOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -143,8 +144,10 @@ object Api {
         if (isBuiltin) runCatching { BuiltinSource.songUrl(347230) }.isSuccess else CustomApi.ping()
 
     fun formatCount(count: Long): String = when {
-        count >= 100_000_000 -> String.format("%.1f亿", count / 100_000_000.0)
-        count >= 10_000 -> String.format("%.1f万", count / 10_000.0)
+        // 显式指定 Locale：某些 ROM 把系统语言改成阿拉伯语/德语后，
+        // String.format("%.1f") 会输出「1,5」甚至阿拉伯数字，播放量就变成看不懂的东西
+        count >= 100_000_000 -> String.format(Locale.CHINA, "%.1f亿", count / 100_000_000.0)
+        count >= 10_000 -> String.format(Locale.CHINA, "%.1f万", count / 10_000.0)
         else -> count.toString()
     }
 }
@@ -166,15 +169,15 @@ private object CustomApi {
             val query = params.entries.joinToString("&") {
                 "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}"
             }
-            val url = base + path + if (query.isEmpty()) "" else "?$query"
-            val request = Request.Builder().url(url).header("User-Agent", "AlgerTV/1.1").build()
-            client.newCall(request).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) throw Api.ApiException("接口返回 ${resp.code}")
-                if (body.isBlank()) throw Api.ApiException("接口返回为空")
-                json.parseToJsonElement(body) as? JsonObject
-                    ?: throw Api.ApiException("接口返回格式异常")
-            }
+            val url = base.trimEnd('/') + path + if (query.isEmpty()) "" else "?$query"
+            val request = Request.Builder().url(url).header("User-Agent", MUSIC_UA).build()
+            // 走可取消的 enqueue：外层 withTimeoutOrNull 掐断时 socket 立刻释放，
+            // 不再让已经没人要的请求把线程占满 readTimeout
+            val reply = client.newCall(request).awaitReply()
+            if (!reply.isSuccessful) throw Api.ApiException("接口返回 ${reply.code}")
+            if (reply.body.isBlank()) throw Api.ApiException("接口返回为空")
+            json.parseToJsonElement(reply.body) as? JsonObject
+                ?: throw Api.ApiException("接口返回格式异常")
         }
 
     private fun JsonObject.str(key: String): String {
