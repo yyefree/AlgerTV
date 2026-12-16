@@ -177,7 +177,7 @@ object PlayerEngine {
                     }
                     // 自动连播里某首起播就失败（直链过期 / 403 / CDN 掐流）：
                     // 和「取流失败」保持同一套行为——跳过，而不是让整个队列停在这一首。
-                    if (currentIsAuto && errorChain < 3 && hasNext()) {
+                    if (currentIsAuto && errorChain < 3 && hasMore()) {
                         errorChain++
                         Log.w("AlgerTV", "起播失败自动跳过（第 $errorChain 次）：${error.errorCodeName}")
                         next(auto = true)
@@ -269,7 +269,8 @@ object PlayerEngine {
                         if (sid != 0 && sid != _audioSessionId.value) _audioSessionId.value = sid
                     }
                 }
-                delay(400)
+                // 播着的时候要跟手，暂停/停住时没必要 400ms 醒一次
+                delay(if (_state.value.playing || _state.value.loading) 400 else 1200)
             }
         }
     }
@@ -476,22 +477,27 @@ object PlayerEngine {
         }
     }
 
-    fun toggle() {
+    /**
+     * ExoPlayer 只允许在创建它的线程上调用。播放器是在主线程建的，
+     * 而暂停/跳转可能来自 HTTP 桥、语音指令这些后台线程，统一挪回主线程再动。
+     */
+    private fun onMain(block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block()
+        else scope.launch { block() }
+    }
+
+    fun toggle() = onMain {
         val p = player()
         if (p.isPlaying) p.pause() else p.play()
     }
 
-    fun pause() {
-        exo?.pause()
-    }
+    fun pause() = onMain { exo?.pause() }
 
-    fun seekTo(ms: Long) {
-        player().seekTo(ms.coerceAtLeast(0))
-    }
+    fun seekTo(ms: Long) = onMain { player().seekTo(ms.coerceAtLeast(0)) }
 
-    fun seekBy(deltaMs: Long) {
+    fun seekBy(deltaMs: Long) = onMain {
         val p = player()
-        seekTo((p.currentPosition + deltaMs).coerceAtLeast(0))
+        p.seekTo((p.currentPosition + deltaMs).coerceAtLeast(0))
     }
 
     /** 随机挑一个和当前不同的下标 */
@@ -521,7 +527,7 @@ object PlayerEngine {
     }
 
     /** 队列里还有别的曲目可跳（只有一首时出错就老实报错，别原地打转） */
-    private fun hasNext(): Boolean = openQueue.size > 1 || queue.size > 1
+    private fun hasMore(): Boolean = openQueue.size > 1 || queue.size > 1
 
     fun next(auto: Boolean = false) {
         if (!auto) autoChain = 0
@@ -585,3 +591,4 @@ object PlayerEngine {
         _audioSessionId.value = 0
     }
 }
+

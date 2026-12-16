@@ -42,7 +42,6 @@ object LocalVoice {
      */
     private const val GAP_MS = 700L
     private const val MAX_MS = 15000L
-    private const val MIN_MS = 300L
     private const val RECV_TIMEOUT_MS = 200
 
     /** 端口让位：小智的进程名关键字、重绑前歇多久 */
@@ -75,10 +74,16 @@ object LocalVoice {
 
     private val queue = LinkedBlockingQueue<ByteArray>(16384)
 
+    /** 语音样本落盘用，单线程足够，积压时也不阻塞收包 */
+    private val DUMP_EXEC = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "algertv-voice-dump").apply { isDaemon = true }
+    }
+
     @Volatile private var recognizer: OnlineRecognizer? = null
-    private var socket: DatagramSocket? = null
+    @Volatile private var socket: DatagramSocket? = null
     @Volatile private var worker: Thread? = null
-    private var decoder: Thread? = null
+    @Volatile private var decoder: Thread? = null
+    @Volatile private var modelLoading = false
 
     fun start(ctx: Context) {
         if (worker != null) return
@@ -94,13 +99,12 @@ object LocalVoice {
         runCatching { socket?.close() }
         socket = null
         worker = null
+        queue.clear()
     }
 
-    /** 模型是否已可用（设置页/调试用） */
-    fun ready(): Boolean = recognizer != null
-
     private fun loadModel(app: Context) {
-        if (recognizer != null) return
+        if (recognizer != null || modelLoading) return
+        modelLoading = true
         thread(name = "algertv-voice-model", isDaemon = true) {
             try {
                 val dir = ensureModel(app) ?: return@thread
@@ -132,6 +136,9 @@ object LocalVoice {
                 Log.i(TAG, "本地识别模型就绪（${System.currentTimeMillis() - t0}ms，热词${if (hasHot) "已加载" else "缺失"}）")
             } catch (t: Throwable) {
                 Log.e(TAG, "本地识别模型加载失败：${t.message}", t)
+            } finally {
+                // 加载失败也要放开，下次 BridgeService 起来还能再试一次，不至于一次解包失败就永久失能
+                modelLoading = false
             }
         }
     }
@@ -139,9 +146,14 @@ object LocalVoice {
     /** 首次把 assets 里的模型落到私有目录，sherpa 只认真实路径 */
     private fun ensureModel(app: Context): String? {
         val dir = File(app.filesDir, MODEL_DIR)
-        val tokens = File(dir, "tokens.txt")
-        val encoder = File(dir, "encoder-epoch-99-avg-1.int8.onnx")
-        if (tokens.length() > 0 && encoder.length() > 0) {
+        // 三个 onnx 缺一个都构造不出识别器，缺了就当没解包过，重解一遍
+        val needed = listOf(
+            "encoder-epoch-99-avg-1.int8.onnx",
+            "decoder-epoch-99-avg-1.int8.onnx",
+            "joiner-epoch-99-avg-1.int8.onnx",
+            "tokens.txt",
+        )
+        if (needed.all { File(dir, it).let { f -> f.isFile && f.length() > 0 } }) {
             // 老版本解包过的目录里没有热词表，单独补一次
             ensureAssetFile(app, dir, "hotwords.txt")
             return dir.absolutePath
@@ -222,21 +234,16 @@ object LocalVoice {
      */
     private fun receiveLoop(app: Context) {
         val buf = ByteArray(8192)
-        var stateLogged = false
         while (worker != null) {
             val st = xiaozhiState(app)
-            if (!stateLogged) {
-                stateLogged = true
-                Log.i(TAG, "小智可见性：${stateName(st)}")
-            }
             if (st == XZ_FOREGROUND) {
                 runCatching { socket?.close() }
                 socket = null
-                LastYieldLog.once { Log.i(TAG, "小智在前台，语音流让位，暂不监听 $PORT") }
+                yieldLog.once { Log.i(TAG, "小智在前台，语音流让位，暂不监听 $PORT") }
                 sleepQuietly(1500)
                 continue
             }
-            LastYieldLog.reset()
+            yieldLog.reset()
 
             val s = try {
                 DatagramSocket(null).apply {
@@ -246,11 +253,11 @@ object LocalVoice {
                     receiveBufferSize = 512 * 1024
                 }
             } catch (t: Throwable) {
-                LastBindLog.once { Log.w(TAG, "语音流端口 $PORT 绑定失败：${t.message}，2 秒后重试") }
+                bindLog.once { Log.w(TAG, "语音流端口 $PORT 绑定失败：${t.message}，2 秒后重试") }
                 sleepQuietly(2000)
                 continue
             }
-            LastBindLog.reset()
+            bindLog.reset()
             socket = s
             Log.i(TAG, "语音流已监听 127.0.0.1:$PORT")
 
@@ -289,7 +296,7 @@ object LocalVoice {
                     lastAt = now
                 }
 
-                // 一秒探一次小智状态就够，别每个包都查进程表
+                // 一秒探一次：再慢小智切到前台后会有一段时间抢不到端口，再快就是白耗 Binder
                 if (now - lastProbe >= 1000) {
                     lastProbe = now
                     cur = xiaozhiState(app)
@@ -313,7 +320,7 @@ object LocalVoice {
                 if (now - lastAt >= GAP_MS || total >= MAX_MS) {
                     active = false
                     Log.i(TAG, "一句话结束：${total}ms / $bytes 字节，交给解码线程")
-                    dumpCapture(app, capture.toByteArray(), bytes, total)
+                    dumpCapture(app, capture.toByteArray(), total)
                     queue.offer(END)
                 }
             }
@@ -334,8 +341,8 @@ object LocalVoice {
         runCatching { Thread.sleep(ms) }
     }
 
-    /** 绑定失败/恢复也只在状态变化时打一条 */
-    private object LastBindLog {
+    /** 绑定失败 / 让位这类反复出现的日志，只在状态变化时打一条 */
+    private class OnceFlag {
         private var shown = false
         fun once(block: () -> Unit) {
             if (!shown) {
@@ -348,19 +355,8 @@ object LocalVoice {
         }
     }
 
-    /** 「让位」日志只打一次，避免每 1.5 秒刷屏 */
-    private object LastYieldLog {
-        private var shown = false
-        fun once(block: () -> Unit) {
-            if (!shown) {
-                shown = true
-                block()
-            }
-        }
-        fun reset() {
-            shown = false
-        }
-    }
+    private val bindLog = OnceFlag()
+    private val yieldLog = OnceFlag()
 
     /**
      * 存下这一句的原始 PCM（16k/16bit/单声道），并打一行统计。
@@ -369,30 +365,34 @@ object LocalVoice {
      * 有没有被断成半句，光看识别结果文本是查不出来的。
      * 只留最近 5 条，免得悄悄把存储吃满。
      */
-    private fun dumpCapture(app: Context, data: ByteArray, bytes: Int, ms: Long) {
+    private fun dumpCapture(app: Context, data: ByteArray, ms: Long) {
         if (data.isEmpty()) return
-        runCatching {
-            var peak = 0
-            var sum = 0.0
-            var i = 0
-            while (i + 1 < data.size) {
-                val v = ((data[i].toInt() and 0xFF) or (data[i + 1].toInt() shl 8)).toShort().toInt()
-                val a = kotlin.math.abs(v)
-                if (a > peak) peak = a
-                sum += v.toDouble() * v
-                i += 2
-            }
-            val rms = kotlin.math.sqrt(sum / (data.size / 2).coerceAtLeast(1))
-            val dir = File(app.getExternalFilesDir(null), "voice-capture").apply { mkdirs() }
-            val f = File(dir, "cap-${System.currentTimeMillis()}.raw")
-            f.writeBytes(data)
-            Log.i(
-                TAG,
-                "语音样本：${data.size / 32}ms 峰值 $peak RMS ${rms.toInt()} " +
-                    "（按 16k 计 ${data.size / 32}ms，按 8k 计 ${data.size / 16}ms）-> ${f.absolutePath}",
-            )
-            dir.listFiles()?.sortedBy { it.lastModified() }?.dropLast(5)?.forEach { it.delete() }
-        }.onFailure { Log.w(TAG, "样本落盘失败：${it.message}") }
+        // 落盘会阻塞几十毫秒，扔给单独的线程，别拖慢收包
+        DUMP_EXEC.execute {
+            runCatching {
+                var peak = 0
+                var sum = 0.0
+                var i = 0
+                while (i + 1 < data.size) {
+                    val v = ((data[i].toInt() and 0xFF) or (data[i + 1].toInt() shl 8)).toShort().toInt()
+                    val a = kotlin.math.abs(v)
+                    if (a > peak) peak = a
+                    sum += v.toDouble() * v
+                    i += 2
+                }
+                val rms = kotlin.math.sqrt(sum / (data.size / 2).coerceAtLeast(1))
+                val dir = File(app.getExternalFilesDir(null), "voice-capture").apply { mkdirs() }
+                val f = File(dir, "cap-${System.currentTimeMillis()}.raw")
+                f.writeBytes(data)
+                Log.i(
+                    TAG,
+                    "语音样本：${data.size / 32}ms 峰值 $peak RMS ${rms.toInt()} " +
+                        "（按 16k 计 ${data.size / 32}ms，按 8k 计 ${data.size / 16}ms）-> ${f.absolutePath}",
+                )
+                // 只留最近 5 条：按时间倒序，跳过最新的 5 个，其余删掉
+                dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(5)?.forEach { it.delete() }
+            }.onFailure { Log.w(TAG, "样本落盘失败：${it.message}") }
+        }
     }
 
     /** 常驻解码线程：边收边解，松手后只取一次结果 */
@@ -501,4 +501,5 @@ object LocalVoice {
         }
     }
 }
+
 

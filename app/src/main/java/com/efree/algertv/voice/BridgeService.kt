@@ -34,6 +34,13 @@ class BridgeService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onDestroy() {
+        // 服务真被销毁时把语音流端口与 4533 桥一起放掉，免得残留 socket 让别人绑不上
+        LocalVoice.stop()
+        MusicBridge.stop()
+        super.onDestroy()
+    }
+
     private fun startForegroundSafely() {
         runCatching {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

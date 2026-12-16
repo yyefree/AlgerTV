@@ -110,7 +110,7 @@ object VoiceCommands {
             // 在别的线程调 play()/pause() 会抛 IllegalStateException("Player is accessed on the wrong
             // thread")，被外层 runCatching 吞掉后表现就是「说下一首/暂停没反应」。统一投递到主线程。
             val c = cmd?.lowercase()
-            android.os.Handler(ctx.mainLooper).post {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
                 when (c) {
                     "play", "resume" -> PlayerEngine.getPlayer().play()
                     "pause" -> PlayerEngine.pause()
@@ -276,7 +276,7 @@ object VoiceCommands {
         if (title.startsWith(keyword, true)) s += 4
         val variants = listOf(
             "钢琴", "伴奏", "纯音乐", "翻唱", "cover", "instrumental",
-            "dj", "remix", "铃声", "片段", "教学", "原唱",
+            "dj", "remix", "铃声", "片段", "教学",
         )
         variants.forEach { v ->
             if (title.contains(v, true) && !keyword.contains(v, true)) s -= 12
@@ -285,8 +285,9 @@ object VoiceCommands {
     }
 
     private fun toast(ctx: Context, msg: String) {
-        with(android.os.Handler(ctx.mainLooper)) {
+        with(android.os.Handler(android.os.Looper.getMainLooper())) {
             post { Toast.makeText(ctx.applicationContext, msg, Toast.LENGTH_SHORT).show() }
         }
     }
 }
+

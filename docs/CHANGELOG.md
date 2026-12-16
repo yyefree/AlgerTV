@@ -1036,3 +1036,38 @@ APK 13.6 MB → 94.0 MB。
 **设备侧的一个坑**
 
 `com.efree.xiaozhibox` 在盒子上默认是禁用状态（`pm list packages -d` 里能看到，`User 0: enabled=3 stopped=true`），所以此前 `am start` 报 `Activity class does not exist`、`monkey` 说找不到 activity。`pm enable` 之后才能拉起、才能验证。另外它的 APK 只有 728 KB（`/system/priv-app/XiaozhiBox/XiaozhiBox.apk`），是个壳，本身没有识别能力——真机验证只能覆盖「状态判定 + 让位动作」，小智内部的识别链路不在本项目里。
+
+## 2.30.2 代码审查修复（2026-12-16）
+
+语音链路真机跑通之后回头通读一遍代码，修掉 8 处问题，其中 2 处会实际咬人。
+
+**会咬人的两处**
+
+| 位置 | 问题 | 修法 |
+|---|---|---|
+| `LocalVoice.dumpCapture` | `sortedBy{lastModified}.dropLast(5).forEach{delete}` —— 排序升序后 `dropLast(5)` 丢掉的是**最新**的 5 个，实际效果是把最新的样本全删了、旧的永远不删，磁盘会一直涨 | 改 `sortedByDescending{lastModified}.drop(5)`；同时整段挪到单线程池，不再在收包线程做全量 PCM 遍历 + 写盘（一句 15 s 就是 480 KB） |
+| `VoiceCommands` | 两处 `Handler(ctx.mainLooper)`，`Context.getMainLooper()` 是 API 28+，而 `minSdk = 23`，在 23~27 上直接 `NoSuchMethodError` | 改 `Looper.getMainLooper()` |
+
+**其余六处**
+
+| 位置 | 问题 | 修法 |
+|---|---|---|
+| `LocalVoice` | `socket` / `decoder` 是普通字段，`stop()` 在别的线程读它可能拿到旧值，`close()` 打不断阻塞的 `receive` | 补 `@Volatile` |
+| `LocalVoice.stop()` | 不清队列，重连后会把上一段的残留 PCM 当新的一句解出来 | 加 `queue.clear()` |
+| `LocalVoice.ensureModel` | 只校验 tokens + encoder，decoder/joiner 缺失时仍返回路径，构造识别器必抛 | 四个文件（3 onnx + tokens）全非空才算解包完成 |
+| `LocalVoice.loadModel` | 一旦失败就永久失能，`start()` 再进来也不重试 | 加 `modelLoading` 标志 + `finally` 释放，下次服务起来还能再试 |
+| `PlayerEngine` | `pause()` / `seekTo()` 可能来自 HTTP 桥的后台线程，ExoPlayer 只允许创建线程（主线程）访问，会抛 wrong thread 被外层吞掉 | 统一走 `onMain{}` 投递 |
+| `MusicBridge.reply` | `HTTP/1.1 404 OK` 状态行不合法 | 按 code 给 reason phrase |
+
+**顺手清的死代码**
+
+`MIN_MS` 常量（从未使用）、`LocalVoice.ready()`（无调用者）、`dumpCapture` 的 `bytes` 参数；`LastBindLog` / `LastYieldLog` 两个一模一样的 object 合并成 `OnceFlag` 的两个实例；`hasNext()` 改名 `hasMore()`（与 Iterator 同名触发 deprecation 警告）；`BridgeService.onDestroy()` 补上 `LocalVoice.stop()` + `MusicBridge.stop()`，让释放路径真正存在。
+
+**真机回归（CM311-1A / Android 9）**
+
+| 项 | 结果 |
+|---|---|
+| 启动 | `小智状态 → 后台运行（importance=125）` → `语音流已监听 127.0.0.1:50860` → 模型 4086 ms 就绪 |
+| 语音点播 | 「周杰伦 晴天」→ 识别完成 → `song hits=85` → 开播 |
+| 控制指令 | `VOICE_CMD next` / `pause` 均收到并执行，无 wrong-thread 异常 |
+| 编译 | 零 warning、零 error |

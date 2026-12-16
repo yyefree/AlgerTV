@@ -144,8 +144,10 @@ object MusicBridge {
 
     private fun reply(s: Socket, body: String, code: Int = 200) {
         val bytes = body.toByteArray()
+        // 状态行必须带正确的 reason phrase，写成「404 OK」有些客户端会当成畸形响应
+        val reason = if (code == 200) "OK" else "Not Found"
         val head = buildString {
-            append("HTTP/1.1 $code OK\r\n")
+            append("HTTP/1.1 $code $reason\r\n")
             append("Content-Type: application/json; charset=utf-8\r\n")
             append("Content-Length: ${bytes.size}\r\n")
             append("Connection: close\r\n\r\n")

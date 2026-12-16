@@ -13,8 +13,8 @@ android {
         applicationId = "com.efree.algertv"
         minSdk = 23
         targetSdk = 34
-        versionCode = 50
-        versionName = "2.30.1"
+        versionCode = 51
+        versionName = "2.30.2"
     }
 
     buildTypes {
@@ -71,6 +71,7 @@ dependencies {
     implementation("org.conscrypt:conscrypt-android:2.5.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 }
+
 
 
 
